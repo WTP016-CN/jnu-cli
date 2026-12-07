@@ -295,38 +295,6 @@
       }
     }
   },
-  "POST /achievement-manage/englishGradeAchievement/stuPageList": {
-    "code": 200,
-    "data": {
-      "total": 2,
-      "rows": [
-        {
-          "languageLevel": "CET6",
-          "examYear": "2024",
-          "thePastOrNextHalfYearName": "上半年",
-          "writtenExaminationSubject": "（2）英语六级笔试",
-          "writtenExaminationTotalScore": "560",
-          "hearingScore": "195",
-          "readingScore": "220",
-          "writingScore": "145",
-          "whetherMissingTest": "否",
-          "whetherViolation": "否"
-        },
-        {
-          "languageLevel": "CET4",
-          "examYear": "2023",
-          "thePastOrNextHalfYearName": "下半年",
-          "writtenExaminationSubject": "（1）英语四级笔试",
-          "writtenExaminationTotalScore": "585",
-          "hearingScore": "185",
-          "readingScore": "225",
-          "writingScore": "175",
-          "whetherMissingTest": "否",
-          "whetherViolation": "否"
-        }
-      ]
-    }
-  },
   "GET /system-manage/info-delivery?status=1&number=4&deliveryObject=02": {
     "code": 200,
     "data": {

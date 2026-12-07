@@ -5,7 +5,6 @@ import { CliError, exitCodeFor, toErrorPayload } from './lib/errors.js';
 import { withClient } from './lib/jwxt.js';
 import * as auth from './modules/auth.js';
 import * as catalog from './modules/catalog.js';
-import * as cet from './modules/cet.js';
 import * as completion from './modules/completion.js';
 import * as course from './modules/course.js';
 import * as dev from './modules/dev.js';
@@ -133,15 +132,6 @@ const COMMANDS = {
       json: { type: 'boolean' }
     },
     run: ({ options }) => withClient((client) => exam.listDeferredExams(client, options), { apps: ['hksq'] })
-  },
-  'cet list': {
-    summary: 'List CET-4 / CET-6 exam score records.',
-    options: {
-      level: { type: 'integer', choices: [4, 6] },
-      raw: { type: 'boolean' },
-      json: { type: 'boolean' }
-    },
-    run: ({ options }) => withClient((client) => cet.listCetScores(client, options))
   },
   'notice list': {
     summary: 'List JWXT academic notices from the Undergraduate Office (education) and colleges.',

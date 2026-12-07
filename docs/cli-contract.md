@@ -42,8 +42,8 @@ The command table distinguishes five availability states:
 - **Available**: `doctor`, `auth login`, `auth refresh`, `auth status`, `auth logout`, `silab login`, `silab status`, `dev capture`, and `dev import-har`.
 - **Verified adapted**: `term current`, `course list`, `course today`, `course export-ics`, `grade list`, `exam weeks`, and `exam list`.
 - **Adapted from captured JNU traffic (awaiting real-mode verification)**: `profile view`, `catalog search`, `program view`, `program search`, `completion summary`, `exam deferred`, `eval status`, and `eval list`.
-- **Capture required**: `grade credits`, `completion courses`, `cet`, `notice`, `library search`, `library holdings`, and `fee unpaid` remain implemented, but real requests fail closed with `UPSTREAM_NOT_CAPTURED` until their JNU endpoints have been verified through captured traffic.
-- **Removed**: `classroom`, `gym`, `lms`, `usc services`, and `usc tasks` have no corresponding JNU system and are not registered in `COMMANDS`. `fee unpaid` is a `fee.jnu.edu.cn` command and remains in the capture-required group.
+- **Capture required**: `grade credits`, `completion courses`, `notice`, `library search`, `library holdings`, and `fee unpaid` remain implemented, but real requests fail closed with `UPSTREAM_NOT_CAPTURED` until their JNU endpoints have been verified through captured traffic.
+- **Removed**: `cet`, `classroom`, `gym`, `lms`, `usc services`, and `usc tasks` have no corresponding JNU system and are not registered in `COMMANDS`. `fee unpaid` is a `fee.jnu.edu.cn` command and remains in the capture-required group.
 
 `UPSTREAM_NOT_CAPTURED` is a hard stop. Do not guess endpoints, parameters, or
 response shapes, and do not bypass JNU unified authentication, WebVPN,

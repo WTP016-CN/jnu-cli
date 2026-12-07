@@ -244,12 +244,7 @@ test('CLI contract: returns UNKNOWN_COMMAND and INVALID_ARGUMENT with exit code 
   assert.equal(badArg.body.error.code, 'INVALID_ARGUMENT');
 });
 
-test('CLI contract: cet, notice, completion, program, catalog, profile, and export-ics', async () => {
-  const cet6 = await invoke(['cet', 'list', '--level', '6']);
-  assert.equal(cet6.code, 0);
-  assert.equal(cet6.body.data.count, 1);
-  assert.equal(cet6.body.data.scores[0].totalScore, 560);
-
+test('CLI contract: notice, completion, program, catalog, profile, and export-ics', async () => {
   const notices = await invoke(['notice', 'list', '--search', '交流']);
   assert.equal(notices.code, 0);
   assert.equal(notices.body.data.count, 1);

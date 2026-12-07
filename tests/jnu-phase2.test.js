@@ -11,8 +11,8 @@ import { exitCodeFor, toErrorPayload } from '../src/lib/errors.js';
 import { JwxtClient } from '../src/lib/jwxt.js';
 import { notCaptured } from '../src/lib/not-captured.js';
 import { run } from '../src/main.js';
-import { listCetScores } from '../src/modules/cet.js';
 import { recordResponse } from '../src/modules/dev.js';
+import { creditSummary } from '../src/modules/grade.js';
 import { listNotices } from '../src/modules/notice.js';
 
 async function invoke(args, env = {}) {
@@ -81,7 +81,7 @@ test('uncaptured JWXT modules fail closed before touching fetch in real mode', a
   });
 
   for (const operation of [
-    () => listCetScores(client),
+    () => creditSummary(client),
     () => listNotices(client)
   ]) {
     await assert.rejects(operation, (error) => {
@@ -150,6 +150,10 @@ test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', asyn
   const classroomEmpty = await invoke(['classroom', 'empty'], realEnv);
   assert.equal(classroomEmpty.code, 2);
   assert.equal(classroomEmpty.body.error.code, 'UNKNOWN_COMMAND');
+
+  const cetList = await invoke(['cet', 'list'], realEnv);
+  assert.equal(cetList.code, 2);
+  assert.equal(cetList.body.error.code, 'UNKNOWN_COMMAND');
 
   const compCourses = await invoke(['completion', 'courses'], realEnv);
   assert.equal(compCourses.code, 4);

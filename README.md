@@ -55,11 +55,13 @@ jnu-cli auth status
 
 ## 命令一览
 
-命令状态分为三类：
+命令状态分为五类：
 
-- **可用**：本地命令或已验证入口可直接运行。
-- **已适配，需抓包**：模块已保留；真实请求只有在接口经过验证抓包后才能运行，否则失败关闭并返回 `UPSTREAM_NOT_CAPTURED`。
-- **已移除**：`classroom`、`gym`、`lms`、`usc services`、`usc tasks` 无暨南大学对应系统，不再出现在命令表或帮助中。`fee unpaid` 属于 `fee.jnu.edu.cn` 交费大厅，继续保留。
+- **可用**：本地命令或已验证登录、诊断与抓包工具可直接运行。
+- **已适配并验证**：已完成真实抓包适配并在真实模式下验证通过。
+- **已按抓包适配（待真实验证）**：已按抓包完成适配与离线契约测试，待真实模式逐项验证。
+- **需抓包**：模块保留在命令表中，真实请求失败关闭并返回 `UPSTREAM_NOT_CAPTURED`。
+- **已移除**：`cet`、`classroom`、`gym`、`lms`、`usc services`、`usc tasks` 无暨南大学对应系统，不再出现在命令表或帮助中。`fee unpaid` 属于 `fee.jnu.edu.cn` 交费大厅，继续保留。
 
 | 模块 | 命令 | 说明 |
 |---|---|---|
@@ -68,13 +70,12 @@ jnu-cli auth status
 | | `jnu-cli auth status` | 可用：调用已验证的 `userDesktopInfo.json`（必要时回退 `getCurrentLocale.json`）检查教务会话 |
 | | `jnu-cli auth refresh` | 可用：从浏览器 Profile 静默重新进入教务入口并续期会话 |
 | | `jnu-cli auth logout` | 可用：清除本机保存的 `session.json` 与浏览器 Profile |
-| 学期校历 | `jnu-cli term current [--term YYYY-N]` | 已适配，需抓包：查询当前学年学期与当前教学周 |
-| 个人课表 | `jnu-cli course today [--date YYYY-MM-DD]` | 已适配，需抓包：查询今天或指定日期的课程安排 |
-| | `jnu-cli course list [--term YYYY-N] [--week N] [--weekday 1..7]` | 已适配，需抓包：查询指定学期、教学周、星期的课表 |
-| | `jnu-cli course export-ics [--week N \| --from-week M --to-week N] [--out a.ics]` | 已适配，需抓包：导出 RFC 5545 `.ics` 日历文件 |
+| 学期校历 | `jnu-cli term current [--term YYYY-N]` | 已适配并验证：查询当前学年学期与当前教学周 |
+| 个人课表 | `jnu-cli course today [--date YYYY-MM-DD]` | 已适配并验证：查询今天或指定日期的课程安排 |
+| | `jnu-cli course list [--term YYYY-N] [--week N] [--weekday 1..7]` | 已适配并验证：查询指定学期、教学周、星期的课表 |
+| | `jnu-cli course export-ics [--week N \| --from-week M --to-week N] [--out a.ics]` | 已适配并验证：导出 RFC 5545 `.ics` 日历文件 |
 | 成绩与学分 | `jnu-cli grade list [--term YYYY-N]` | 已适配并验证：查询学期成绩单与绩点汇总 |
 | | `jnu-cli grade credits` | 需抓包：查询毕业学分修读进度与分数段分布（真实模式失败关闭） |
-| | `jnu-cli cet list [--level 4\|6]` | 需抓包：查询四六级笔试总分与分项成绩（真实模式失败关闭） |
 | 考试安排 | `jnu-cli exam weeks [--term YYYY-N]` | 已适配并验证：查询学期内设置的考试周 |
 | | `jnu-cli exam list [--term YYYY-N] [--type 类别] [--week-id ID]` | 已适配并验证：查询考试科目、日期、时间、时长与考场地点 |
 | | `jnu-cli exam deferred [--term YYYY-N] [--limit 20]` | 已按抓包适配（待真实验证）：查询缓考申请记录与申请开放配置 |
@@ -87,9 +88,9 @@ jnu-cli auth status
 | 学籍信息 | `jnu-cli profile view` | 已按抓包适配（待真实验证）：查看脱敏后的个人学籍基本信息 |
 | 网上评教 | `jnu-cli eval status [--term YYYY-N]` | 已按抓包适配（待真实验证）：查询网上评教批次完成情况与公告 |
 | | `jnu-cli eval list [--term YYYY-N]` | 已按抓包适配（待真实验证）：查询待评教学问卷列表 |
-| 图书检索 | `jnu-cli library search --query 关键词 [--field any\|title\|author\|isbn\|callno] [--lang zh\|en] [--campus 校区]` | 已适配，需抓包：免登录检索暨南大学图书馆（`lib.jnu.edu.cn`）馆藏书目与馆藏分布 |
-| | `jnu-cli library holdings --doc 书目号 [--lang zh\|en] [--campus 校区] [--available]` | 已适配，需抓包：免登录查询指定书目的单册借阅状态与架位 |
-| 交费大厅 | `jnu-cli fee unpaid` | 已适配，需抓包：查询暨南大学交费大厅（`fee.jnu.edu.cn`）个人待缴费用账单 |
+| 图书检索 | `jnu-cli library search --query 关键词 [--field any\|title\|author\|isbn\|callno] [--lang zh\|en] [--campus 校区]` | 需抓包：免登录检索暨南大学图书馆（`lib.jnu.edu.cn`）馆藏书目与馆藏分布（真实模式失败关闭） |
+| | `jnu-cli library holdings --doc 书目号 [--lang zh\|en] [--campus 校区] [--available]` | 需抓包：免登录查询指定书目的单册借阅状态与架位（真实模式失败关闭） |
+| 交费大厅 | `jnu-cli fee unpaid` | 需抓包：查询暨南大学交费大厅（`fee.jnu.edu.cn`）个人待缴费用账单（真实模式失败关闭） |
 | 实验室安全 | `jnu-cli silab login [--browser chrome\|edge\|chromium]` | 可用：打开浏览器登录实验室安全管理系统（`silab.jnu.edu.cn`），只保存会话 Cookie |
 | | `jnu-cli silab status` | 可用：检查本地 SILab 会话是否已保存（不做网络探测） |
 | 开发工具 | `jnu-cli dev capture [--url URL]` | 可用：打开浏览器录制 JSON XHR/fetch 响应，用于安全地分析新接口 |
@@ -130,7 +131,7 @@ $ jnu-cli course today
         "sections": "1-2",
         "courseName": "数据结构与算法",
         "teacher": "张老师",
-        "location": "东校园公教楼B201",
+        "location": "番禺校区教学楼N201",
         "classCode": "202600001"
       }
     ]

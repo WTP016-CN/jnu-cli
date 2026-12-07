@@ -30,7 +30,7 @@ license: MIT
 1. **JWXT (本科教务系统 `jw.jnu.edu.cn`)**:
    - Check status: `jnu-cli auth status`
    - If `loggedIn: false`, try `jnu-cli auth refresh` once; if it still returns `LOGIN_REQUIRED`, run `jnu-cli auth login` and ask the user to complete login in the opened browser window.
-   - JWXT query commands are adapted but require verified captured endpoints in real mode; otherwise they fail closed with `UPSTREAM_NOT_CAPTURED`.
+   - Verified/adapted JWXT query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `profile`, `catalog`, `program`, `completion summary`), while uncaptured commands (`grade credits`, `completion courses`, `notice`) fail closed with `UPSTREAM_NOT_CAPTURED`.
 2. **Library OPAC (图书馆馆藏检索)**:
    - No login is required. `jnu-cli library search` and `jnu-cli library holdings` remain available, but real mode requires verified captured OPAC traffic and otherwise fails closed.
 3. **SILab (实验室安全管理系统 `silab.jnu.edu.cn`)**:
@@ -41,7 +41,7 @@ license: MIT
 5. **Uncaptured and removed systems**:
    - If any command returns `UPSTREAM_NOT_CAPTURED`, ask the user to run `jnu-cli dev capture` (or export a HAR and run `jnu-cli dev import-har --file <path>`), then adapt the module from the recorded traffic.
    - Never guess endpoints, and never bypass JNU unified authentication or WebVPN.
-   - `classroom`, `gym`, `lms`, `usc services`, and `usc tasks` have no corresponding JNU system and are not registered commands. Do not invoke or route to them.
+   - `cet`, `classroom`, `gym`, `lms`, `usc services`, and `usc tasks` have no corresponding JNU system and are not registered commands. Do not invoke or route to them.
 
 ## Command Routing
 
@@ -56,7 +56,6 @@ license: MIT
 | Available exam weeks in a term | `jnu-cli exam weeks [--term YYYY-N]` |
 | Exam schedule (all or filtered) | `jnu-cli exam list [--term YYYY-N] [--type "期末考试"\|"补考"\|"缓考"] [--week-id ID]` |
 | Deferred-exam applications (缓考申请) | `jnu-cli exam deferred [--term YYYY-N] [--limit 20]` |
-| CET-4 / CET-6 scores | `jnu-cli cet list [--level 4\|6]` |
 | Undergraduate Office & college notices | `jnu-cli notice list [--category all\|education\|college] [--search 关键词] [--limit 20]` |
 | Graduation credit completion audit | `jnu-cli completion summary [--culture-type ID]` / `jnu-cli completion courses [--category 代码] [--search 关键词]` *(course-detail view uncaptured; fails closed in real mode)* |
 | Personal training program (个人培养方案) | `jnu-cli program view [--program-id ID] [--category 分组] [--search 关键词]` |
