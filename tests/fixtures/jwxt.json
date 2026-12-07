@@ -172,123 +172,127 @@
       }
     }
   },
-  "GET /schedule/agg/commonScheduleExamTime/queryExamWeekName?yearTerm=2025-1": {
-    "code": 200,
-    "data": [
-      {
-        "examWeekId": "EW18",
-        "examWeekName": "18-19周期末考",
-        "startDate": "2026-01-05",
-        "endDate": "2026-01-16",
-        "applyRange": "全校"
-      }
-    ]
-  },
-  "GET /schedule/agg/commonScheduleExamTime/queryExamWeekName?yearTerm=2026-2027-1": {
-    "code": 200,
-    "data": [
-      {
-        "examWeekId": "EW18",
-        "examWeekName": "18-19周期末考",
-        "startDate": "2026-01-05",
-        "endDate": "2026-01-16",
-        "applyRange": "全校"
-      }
-    ]
-  },
-  "POST /examination-manage/classroomResource/queryStuEaxmInfo?code=jwxsd_ksxxck": {
-    "code": 200,
-    "data": [
-      {
-        "dataNumber": "1",
-        "timetable": {
-          "2": [
-            {
-              "emptyFlag": false,
-              "examSubjectName": "数据结构与算法",
-              "examDate": "2026-01-06",
-              "durationTime": "09:00-11:00",
-              "duration": "120",
-              "classroomNumber": "东校区公教楼D302",
-              "examStage": "期末考试",
-              "examMode": "闭卷"
-            }
-          ]
+  "POST /jwapp/sys/studentWdksapApp/modules/wdksap/dqxnxq.do": {
+    "code": "0",
+    "datas": {
+      "dqxnxq": {
+        "totalSize": 1,
+        "pageSize": 999,
+        "rows": [
+          {
+            "WID": "mock-term-wid",
+            "XNDM": "2026-2027",
+            "DM": "2026-2027-1",
+            "XQDM": "1",
+            "MC": "2026-2027学年 第1学期",
+            "SFSY": 1
+          }
+        ],
+        "extParams": {
+          "code": 1,
+          "totalPage": 0
         }
       }
-    ]
+    }
   },
-  "GET /base-info/campus/findCampusNamesBox": {
-    "code": 200,
-    "data": [
-      {
-        "campusName": "东校园",
-        "id": "5062203",
-        "campusNumber": "3"
-      },
-      {
-        "campusName": "南校园",
-        "id": "5062201",
-        "campusNumber": "1"
-      }
-    ]
-  },
-  "GET /base-info/teaching-building/pull?campusId=5062203": {
-    "code": 200,
-    "data": [
-      {
-        "id": "3000001",
-        "code": "3000001",
-        "name": "公教楼",
-        "floorNumber": "5"
-      }
-    ]
-  },
-  "POST /schedule/agg/classroomOccupy/pageCheckList": {
-    "code": 200,
-    "data": {
-      "data": [
-        {
-          "date": "2026-10-26",
-          "campus": "东校园",
-          "teachingBuild": "公教楼",
-          "teachingBuildNum": "3000001",
-          "classroomNum": "B201",
-          "classroomID": "C201",
-          "floor": "2",
-          "seatCount": "120",
-          "oneSection": {
-            "occupyReason": null,
-            "occupyPro": null
-          },
-          "twoSection": {
-            "occupyReason": null,
-            "occupyPro": null
-          },
-          "threeSection": {
-            "occupyReason": "计算机网络",
-            "occupyPro": "5"
-          }
+  "POST /jwapp/sys/studentWdksapApp/WdksapController/cxxsksap.do": {
+    "code": "0",
+    "datas": {
+      "cxxsksap": {
+        "extParams": {
+          "code": 1,
+          "msg": "查询成功"
         },
-        {
-          "date": "2026-10-26",
-          "campus": "东校园",
-          "teachingBuild": "公教楼",
-          "teachingBuildNum": "3000001",
-          "classroomNum": "B202",
-          "classroomID": "C202",
-          "floor": "2",
-          "seatCount": "80",
-          "oneSection": {
-            "occupyReason": "编译原理",
-            "occupyPro": "5"
+        "pageSize": 0,
+        "pageNumber": 0,
+        "totalSize": -1,
+        "rows": [
+          {
+            "JASMC": "番禺教学大楼214室",
+            "KSSJMS": "2027-01-19 10:20-12:10(星期二)",
+            "BYBZ": "1",
+            "TSYYDM_DISPLAY": "",
+            "BY1": null,
+            "XH": "23000001",
+            "ZWH": "57",
+            "SFXYAPKS": "1",
+            "BZ": null,
+            "TSYYDM": null,
+            "KSMC": "(本)2026-2027学年 第1学期 期末考试",
+            "SFXYAPKS_DISPLAY": "是",
+            "XNXQDM": "2026-2027-1",
+            "JASZB": "第十一列，第五行",
+            "KSFSJDMC": null,
+            "KSRQ": "2027-01-19",
+            "XNXQDM_DISPLAY": "2026-2027学年 第1学期",
+            "SFAPSJ_DISPLAY": "是",
+            "KSRWZT": "0",
+            "ZJJSXM": "张老师",
+            "KSDM": "EXAM-2026-1-FINAL",
+            "XSBH": "23000001",
+            "SFFBSJ": null,
+            "SFAPSJ": "1",
+            "KCM": "数据结构与算法",
+            "KCH": "DCS201"
           },
-          "twoSection": {
-            "occupyReason": "编译原理",
-            "occupyPro": "5"
+          {
+            "JASMC": null,
+            "KSSJMS": "2027-01-15 10:20-12:10(星期五)",
+            "BYBZ": "1",
+            "TSYYDM_DISPLAY": "",
+            "BY1": null,
+            "XH": "23000001",
+            "ZWH": null,
+            "SFXYAPKS": "1",
+            "BZ": null,
+            "TSYYDM": null,
+            "KSMC": "(本)2026-2027学年 第1学期 期末考试",
+            "SFXYAPKS_DISPLAY": "是",
+            "XNXQDM": "2026-2027-1",
+            "JASZB": null,
+            "KSFSJDMC": null,
+            "KSRQ": "2027-01-15",
+            "XNXQDM_DISPLAY": "2026-2027学年 第1学期",
+            "SFAPSJ_DISPLAY": "是",
+            "KSRWZT": "0",
+            "ZJJSXM": "李老师",
+            "KSDM": "EXAM-2026-1-FINAL",
+            "XSBH": "23000001",
+            "SFFBSJ": null,
+            "SFAPSJ": "1",
+            "KCM": "大学英语",
+            "KCH": "ENG101"
+          },
+          {
+            "JASMC": "番禺教学大楼502室",
+            "KSSJMS": "2027-01-11 14:30-16:30(星期一)",
+            "BYBZ": "1",
+            "TSYYDM_DISPLAY": "",
+            "BY1": null,
+            "XH": "23000001",
+            "ZWH": "12",
+            "SFXYAPKS": "1",
+            "BZ": null,
+            "TSYYDM": null,
+            "KSMC": "(本)2026-2027学年 第1学期 期末考试",
+            "SFXYAPKS_DISPLAY": "是",
+            "XNXQDM": "2026-2027-1",
+            "JASZB": "第二列，第四行",
+            "KSFSJDMC": null,
+            "KSRQ": "2027-01-11",
+            "XNXQDM_DISPLAY": "2026-2027学年 第1学期",
+            "SFAPSJ_DISPLAY": "是",
+            "KSRWZT": "0",
+            "ZJJSXM": "王老师",
+            "KSDM": "EXAM-2026-1-FINAL",
+            "XSBH": "23000001",
+            "SFFBSJ": null,
+            "SFAPSJ": "1",
+            "KCM": "高等数学Ⅰ",
+            "KCH": "MATH101"
           }
-        }
-      ]
+        ]
+      }
     }
   },
   "POST /achievement-manage/englishGradeAchievement/stuPageList": {
@@ -346,33 +350,6 @@
       ]
     }
   },
-  "GET /achievement-manage/score-check/credit-situation": {
-    "code": 200,
-    "data": [
-      {
-        "studentNo": "23000001",
-        "grade": "2023",
-        "professionNumber": "080901",
-        "teachPlanNumber": "P001",
-        "minGraduationCredit": 160,
-        "finishCredit": 120,
-        "finishCreditRate": 75
-      }
-    ]
-  },
-  "POST /gradua-degree/graduatemsg/studentsGraduationExamination/creditHoursStu?cultureTypeCode=01": {
-    "code": 200,
-    "data": [
-      {
-        "courseCategoryNumber": "10",
-        "courseCategoryName": "公必",
-        "actualCredit": 36,
-        "exemptCredit": 0,
-        "earnedCredit": 32,
-        "earnedAllCredit": 32
-      }
-    ]
-  },
   "POST /gradua-degree/graduatemsg/studentsGraduationExamination/studentCourse": {
     "code": 200,
     "data": {
@@ -390,95 +367,525 @@
       ]
     }
   },
-  "GET /training-programe/training-programe/undergradute/student/personalMainProgram": {
-    "code": 200,
-    "data": [
-      {
-        "STUDENTNUMBER": "23000001",
-        "GRADE": "2023",
-        "COLLEGE": "计算机学院",
-        "PROFESSIONCODE": "080901",
-        "PROFESSIONNAME": "计算机科学与技术",
-        "TEACHPLANNUMBER": "P001"
+  "POST /jwapp/sys/xjxxbg/modules/xsxxbgsq/cxxsjbxx.do": {
+    "code": "0",
+    "datas": {
+      "cxxsjbxx": {
+        "totalSize": 1,
+        "pageSize": 1000,
+        "rows": [
+          {
+            "XH": "23000001",
+            "XSBH": "23000001",
+            "XM": "张三",
+            "XMPY": "ZHANG San",
+            "XBDM_DISPLAY": "男",
+            "XZNJ": "2023",
+            "XZNJ_DISPLAY": "2023级",
+            "RXNJ": "2023",
+            "RXNJ_DISPLAY": "2023级",
+            "YXDM": "27",
+            "YXDM_DISPLAY": "信息科学技术学院",
+            "TGYXDM_DISPLAY": "信息科学技术学院",
+            "ZYDM": "080901",
+            "ZYDM_DISPLAY": "计算机科学与技术",
+            "ZYFXDM_DISPLAY": "人工智能方向",
+            "BJMC": "2023级计算机科学与技术内招生主修",
+            "XXXQDM_DISPLAY": "番禺校区",
+            "XZ": "4",
+            "PYCCDM_DISPLAY": "本科",
+            "XXXSDM_DISPLAY": "普通全日制",
+            "XSLBDM_DISPLAY": "内招生",
+            "ZXXWDM_DISPLAY": "工学学士学位",
+            "RXNY": "2023-09-08",
+            "YJBYRQ": "2027-07-01",
+            "XJZTDM_DISPLAY": "在校",
+            "SFZX": "1",
+            "SFZX_DISPLAY": "是",
+            "SFZJ": "1",
+            "SFZJ_DISPLAY": "是",
+            "SFZJH": "44010020000101000X",
+            "JTDZ": "广东省/广州市/天河区/测试路1号",
+            "KSH": "230000010001"
+          }
+        ]
       }
-    ]
-  },
-  "GET /training-programe/trainingBasicInfo/getBasicInformation?id=P001": {
-    "code": 200,
-    "data": {
-      "id": "P001",
-      "grade": "2023",
-      "collegeName": "计算机学院",
-      "professionName": "计算机科学与技术",
-      "schoolSystem": 4,
-      "minGraduationCredit": 160
     }
   },
-  "GET /training-programe/trainingReqGraduate/showReqGraduateCreits?grade=2023&cultivateId=P001&cultivateCategoryId=01": {
-    "code": 200,
-    "data": [
-      {
-        "courseCategoryName": "公必",
-        "courseCategoryCode": "10",
-        "requireCredit": 36
+  "POST /jwapp/sys/kcbcx/modules/bjkcb/dqxnxq.do": {
+    "code": "0",
+    "datas": {
+      "dqxnxq": {
+        "totalSize": 1,
+        "pageSize": 999,
+        "rows": [
+          {
+            "DM": "2026-2027-1",
+            "MC": "2026-2027学年 第1学期",
+            "SFSY": 1
+          }
+        ]
       }
-    ]
-  },
-  "GET /training-programe/schemeSubmitAgg/getTableByProgramId?programId=P001": {
-    "code": 200,
-    "data": {
-      "publicRequired": [
-        {
-          "courseNumber": "FL101",
-          "courseName": "大学外语（I）",
-          "courseEN": "College English I",
-          "courseCategoryCode": "10",
-          "credit": 2
-        }
-      ]
     }
   },
-  "POST /schedule/agg/schoolOpeningCoursesSchedule/querySchoolOpeningCourses": {
-    "code": 200,
-    "data": {
-      "total": 1,
-      "rows": [
-        {
-          "class_ID": "CL1",
-          "sumClassesNum": "20251001",
-          "yearTerm": "2025-1",
-          "courseNum": "DCS201",
-          "courseName": "数据结构与算法",
-          "credit": 4,
-          "departmentName": "计算机学院",
-          "campusName": "东校园",
-          "teacherName": "张老师"
-        }
-      ]
-    }
-  },
-  "GET /student-status/countrystu/studentRollView": {
-    "code": 200,
-    "data": {
-      "studentNumber": "23000001",
-      "basicName": "张三",
-      "basicNameSpell": "ZHANG San",
-      "grade": "2023",
-      "collegeName": "计算机学院",
-      "professionName": "计算机科学与技术",
-      "schoolSystem": "4"
-    }
-  },
-  "GET /alarm/alarm-archives/studentAlarmNumber": {
-    "code": 200,
-    "data": [
-      {
-        "alarmType": "1",
-        "name": "Ⅰ级",
-        "value": "0",
-        "color": "green"
+  "POST /jwapp/sys/kcbcx/modules/qxkcb/qxfbkccx.do": {
+    "code": "0",
+    "datas": {
+      "qxfbkccx": {
+        "totalSize": 2,
+        "pageSize": 20,
+        "rows": [
+          {
+            "JXBID": "2627100001",
+            "KXH": "01",
+            "XNXQDM": "2026-2027-1",
+            "KCH": "DCS201",
+            "KCM": "数据结构与算法",
+            "XF": 4,
+            "XS": 64,
+            "SKXS": 48,
+            "SYXS": 16,
+            "KKDWDM": "0008",
+            "KKDWDM_DISPLAY": "计算机学院",
+            "XXXQDM": "2",
+            "XXXQDM_DISPLAY": "番禺校区",
+            "SKJS": "张老师",
+            "SKBJ": "2023级计算机科学与技术内招生主修",
+            "YPSJDD": "1-16周 星期一 第1节-第2节 番禺教学大楼201室",
+            "KRL": 90,
+            "XKZRS": 72,
+            "SFXGXK": "0",
+            "SFXGXK_DISPLAY": "否"
+          },
+          {
+            "JXBID": "2627100002",
+            "KXH": "02",
+            "XNXQDM": "2026-2027-1",
+            "KCH": "ENG101",
+            "KCM": "大学英语",
+            "XF": 2,
+            "XS": 36,
+            "SKXS": 36,
+            "SYXS": 0,
+            "KKDWDM": "0030",
+            "KKDWDM_DISPLAY": "外国语学院",
+            "XXXQDM": "0",
+            "XXXQDM_DISPLAY": "石牌校区",
+            "SKJS": "李老师",
+            "SKBJ": "2023级英语内招生主修",
+            "YPSJDD": "1-16周 星期三 第3节-第4节 校本部教学大楼104室",
+            "KRL": 60,
+            "XKZRS": 55,
+            "SFXGXK": "1",
+            "SFXGXK_DISPLAY": "是"
+          }
+        ]
       }
-    ]
+    }
+  },
+  "POST /jwapp/sys/qxfacx/modules/pyfacxepg/qxpyfacxzl.do": {
+    "code": "0",
+    "datas": {
+      "qxpyfacxzl": {
+        "totalSize": 2,
+        "rows": [
+          {
+            "PYFADM": "MOCK-PROG-001",
+            "PYFAMC": "2023级计算机学院计算机科学与技术内招生主修培养方案",
+            "NJDM": "2023",
+            "NJDM_DISPLAY": "2023级",
+            "DWDM": "08",
+            "DWDM_DISPLAY": "信息科学技术学院",
+            "ZYDM": "080901",
+            "ZYDM_DISPLAY": "计算机科学与技术",
+            "ZYFXDM_DISPLAY": "",
+            "XDLXDM_DISPLAY": "主修",
+            "PYCCDM_DISPLAY": "本科",
+            "XWDM_DISPLAY": "工学学士学位",
+            "XZNX": 4,
+            "ZSYQXF": 160
+          },
+          {
+            "PYFADM": "MOCK-PROG-002",
+            "PYFAMC": "2024级外国语学院英语内招生主修培养方案",
+            "NJDM": "2024",
+            "NJDM_DISPLAY": "2024级",
+            "DWDM": "30",
+            "DWDM_DISPLAY": "外国语学院",
+            "ZYDM": "050201",
+            "ZYDM_DISPLAY": "英语",
+            "ZYFXDM_DISPLAY": "",
+            "XDLXDM_DISPLAY": "主修",
+            "PYCCDM_DISPLAY": "本科",
+            "XWDM_DISPLAY": "文学学士学位",
+            "XZNX": 4,
+            "ZSYQXF": 155
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/jwpubapp/modules/pyfa/qxpyfacx.do": {
+    "code": "0",
+    "datas": {
+      "qxpyfacx": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "PYFADM": "MOCK-PROG-001",
+            "PYFAMC": "2023级计算机学院计算机科学与技术内招生主修培养方案",
+            "NJDM": "2023",
+            "DWDM_DISPLAY": "信息科学技术学院",
+            "ZYDM": "080901",
+            "ZYDM_DISPLAY": "计算机科学与技术",
+            "ZYFXDM_DISPLAY": "",
+            "XZNX": 4,
+            "ZSYQXF": 160,
+            "XWDM_DISPLAY": "工学学士学位",
+            "PYCCDM_DISPLAY": "本科",
+            "XDLXDM_DISPLAY": "主修",
+            "PYMB": "培养计算机科学专业人才",
+            "XDYQ": "修满160学分",
+            "ZGKC": "数据结构与算法、操作系统",
+            "ZYZYSY": "专业实验课程"
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/jwpubapp/modules/pyfa/kzcx.do": {
+    "code": "0",
+    "datas": {
+      "kzcx": {
+        "totalSize": 2,
+        "rows": [
+          {
+            "KZH": "MOCK-GROUP-REQ",
+            "FKZH": "-1",
+            "KZM": "通识教育必修课",
+            "KCLBDM": "01",
+            "KCLBDM_DISPLAY": "通识教育必修课",
+            "KZLXDM_DISPLAY": "课组",
+            "KCXZDM_DISPLAY": "必修",
+            "ZSXDXF": 27,
+            "KCZXF": 27,
+            "KCZMS": 2,
+            "KCZXS": 68
+          },
+          {
+            "KZH": "MOCK-GROUP-PRO",
+            "FKZH": "-1",
+            "KZM": "专业教育必修课",
+            "KCLBDM": "02",
+            "KCLBDM_DISPLAY": "专业教育必修课",
+            "KZLXDM_DISPLAY": "平台",
+            "KCXZDM_DISPLAY": "必修",
+            "ZSXDXF": 54,
+            "KCZXF": 54,
+            "KCZMS": 1,
+            "KCZXS": 64
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/jwpubapp/modules/pyfa/kzkccx.do": {
+    "code": "0",
+    "datas": {
+      "kzkccx": {
+        "totalSize": 2,
+        "rows": [
+          {
+            "KCH": "FL101",
+            "KCM": "大学外语（I）",
+            "KZH": "MOCK-GROUP-REQ",
+            "KZM": "通识教育必修课",
+            "KCXZDM_DISPLAY": "必修",
+            "XF": "2.0",
+            "XS": "36.0",
+            "KTJSXS": 36,
+            "SYXS": 0,
+            "KCSJXS": 0,
+            "KKDWDM_DISPLAY": "外国语学院",
+            "KSLXDM_DISPLAY": "笔试",
+            "XNXQ": "2026-2027-1",
+            "XNXQ_DISPLAY": "2026-2027学年 第1学期",
+            "XDXQ": "1",
+            "SFZGKC": "0",
+            "SFZGKC_DISPLAY": "否"
+          },
+          {
+            "KCH": "DCS201",
+            "KCM": "数据结构与算法",
+            "KZH": "MOCK-GROUP-PRO",
+            "KZM": "专业教育必修课",
+            "KCXZDM_DISPLAY": "必修",
+            "XF": "4.0",
+            "XS": "64.0",
+            "KTJSXS": 48,
+            "SYXS": 16,
+            "KCSJXS": 0,
+            "KKDWDM_DISPLAY": "信息科学技术学院",
+            "KSLXDM_DISPLAY": "笔试",
+            "XNXQ": "2026-2027-2",
+            "XNXQ_DISPLAY": "2026-2027学年 第2学期",
+            "XDXQ": "2",
+            "SFZGKC": "1",
+            "SFZGKC_DISPLAY": "是"
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/xywccx/modules/xywccx/cxdqxnxq.do": {
+    "code": "0",
+    "datas": {
+      "cxdqxnxq": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "DM": "2026-2027-1",
+            "MC": "2026-2027学年 第1学期"
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/xywccx/modules/xywccx/grpyfacx.do": {
+    "code": "0",
+    "datas": {
+      "grpyfacx": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "XH": "23000001",
+            "PYFADM": "MOCK-PROG-001",
+            "PYFAMC": "2023级计算机学院计算机科学与技术内招生主修培养方案",
+            "ZYDM": "080901",
+            "XZNJ": "2023",
+            "XDLXDM": "01",
+            "XDLXDM_DISPLAY": "主修",
+            "ZSYQXF": 160,
+            "YWCXF": 120
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/xywccx/modules/xywccx/cxscfa.do": {
+    "code": "0",
+    "datas": {
+      "cxscfa": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "XH": "23000001",
+            "PYFADM": "MOCK-PROG-001",
+            "PYFAMC": "2023级计算机学院计算机科学与技术内招生主修培养方案",
+            "XDLXDM": "01",
+            "YQXF": "160.0",
+            "WCXF": "120.0",
+            "XKXF": 12,
+            "PJJD": "3.95",
+            "JSSFTG": "0",
+            "CZSJ": "2026-12-07 16:00:00",
+            "TSJYBXYQXF": "27",
+            "TSJYBXZXF": "27",
+            "ZYJYBXYQXF": "54",
+            "ZYJYBXZXF": "46"
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/xywccx/modules/xywccx/cxscfakz.do": {
+    "code": "0",
+    "datas": {
+      "cxscfakz": {
+        "totalSize": 2,
+        "rows": [
+          {
+            "KZH": "MOCK-GROUP-REQ",
+            "FKZH": "-1",
+            "KZM": "通识教育必修课",
+            "KCLBDM": "01",
+            "KZLXDM": "01",
+            "YQXF": "27.0",
+            "WCXF": "27.0",
+            "XKXF": 0,
+            "SFTG": "1",
+            "WCMS": 2,
+            "YQMS": 2,
+            "KXKCS": null
+          },
+          {
+            "KZH": "MOCK-GROUP-PRO",
+            "FKZH": "-1",
+            "KZM": "专业教育必修课",
+            "KCLBDM": "02",
+            "KZLXDM": "02",
+            "YQXF": "54.0",
+            "WCXF": "46.0",
+            "XKXF": 12,
+            "SFTG": "0",
+            "WCMS": 8,
+            "YQMS": null,
+            "KXKCS": null
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/xywccx/modules/xywccx/cxfakzyxxfgj.do": {
+    "code": "0",
+    "datas": {
+      "cxfakzyxxfgj": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "XKXF": 18
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/hksq/modules/hksq/cxcs.do": {
+    "code": "0",
+    "datas": {
+      "cxcs": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "SFQY": "1",
+            "CSSM": "2026-2027-1",
+            "CSZA": "2026-12-20 08:00:00",
+            "CSZB": "2027-01-20 23:58:59",
+            "CSZC": "提交申请后请递交相关证明材料。"
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/hksq/modules/hksq/hksqcx.do": {
+    "code": "0",
+    "datas": {
+      "hksqcx": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "WID": "MOCK-HKSQ-001",
+            "XNXQDM": "2026-2027-1",
+            "XH": "23000001",
+            "XM": "张三",
+            "JXBID": "2627100001",
+            "KCH": "DCS201",
+            "KCM": "数据结构与算法",
+            "KXH": "01",
+            "XF": "4.0",
+            "SKJS": "张老师",
+            "KKDWDM_DISPLAY": "信息科学技术学院",
+            "KSSJMS": "2027-01-19 10:20-12:10",
+            "KSDD": "番禺教学大楼214室",
+            "HKYY_DISPLAY": "病假",
+            "SQYY": "急性肠胃炎住院",
+            "SFYGHK": "0",
+            "SQZTDM_DISPLAY": "待审核",
+            "SFSHTG": null,
+            "SHYJ": null,
+            "CZSJ": "2026-12-07 10:00:00",
+            "CZIP": "10.0.0.1"
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/wspjyyapp/modules/xspj/cxxtcs.do": {
+    "code": "0",
+    "datas": {
+      "cxxtcs": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "CSZA": "2026-2027-1",
+            "CSZB": "2026-2027学年 第1学期"
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/wspjyyapp/modules/xspj/cxxspjwcqk.do": {
+    "code": "0",
+    "datas": {
+      "cxxspjwcqk": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "ZS": "2",
+            "YPS": "1",
+            "WPS": "1",
+            "GCXPJSL": "1",
+            "XSPJSL": "1",
+            "STPJSL": "0"
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/wspjyyapp/modules/xspj/ggcsts.do": {
+    "code": "0",
+    "datas": {
+      "ggcsts": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "WXTS": "<p>欢迎进入&nbsp;2026-2027学年第一学期本科课程评估系统，请完成评教。</p>"
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/wspjyyapp/modules/xspj/cxdwpj.do": {
+    "code": "0",
+    "datas": {
+      "cxdwpj": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "WJDM": "MOCK-WJ-001",
+            "PCDM": "MOCK-PC-001",
+            "WJMC": "学生评估课程",
+            "KCH": "DCS201",
+            "KCM": "数据结构与算法",
+            "KXH": "01",
+            "JXBID": "2627100001",
+            "BPJS": "张老师,李老师",
+            "KSSJ": "2026-12-07 08:00:00",
+            "JSSJ": "2027-01-20 23:55:55",
+            "SFKF": "1",
+            "SFFB": "1",
+            "SFPG": "0",
+            "PGLXDM": "05",
+            "WXTS": "<p>请客观评价。</p>"
+          }
+        ]
+      }
+    }
+  },
+  "POST /jwapp/sys/wspjyyapp/modules/wj/T_PJGL_PC_QUERY.do": {
+    "code": "0",
+    "datas": {
+      "T_PJGL_PC_QUERY": {
+        "totalSize": 1,
+        "rows": [
+          {
+            "PCDM": "MOCK-PC-001",
+            "PCMC": "26271课程评估",
+            "KSSJ": "2026-12-07 08:00:00",
+            "JSSJ": "2027-01-20 23:55:55"
+          }
+        ]
+      }
+    }
   },
   "OPAC func=find-b&find_code=WRD&request=%E7%AE%97%E6%B3%95%E5%AF%BC%E8%AE%BA&local_base=JNU01": "<div id=hitnum>记录 1 - 1 of 1</div><!-- filename: short-lcl-body--><!-- Z13-ISBN-ISSN (3100) = 978-7-111-40701-0\nDOC-NUMBER (3300) = 001011438\nZ05-BASE (3400) = JNU01\nTOTAL-NUMBER-OF-ITEMS (3500) = 5\nTOTAL-NUMBER-OF-LOANED-ITEM (3600) = 1\nQR (3900) = 番禺校区中文图书（3楼/4楼）  TP301.6/126.2 %0A石牌校区中文理科书库（夹层4楼）  TP301.6/126.2 %0A --><table class=items><tr><td class=col2><div class=itemtitle><a href='#'>算法导论</a></div><table><tr><td class=label1>作者：<td class=content>科尔曼<td class=label1>索书号：<td class=content>TP301.6/126.2<tr><td class=label1>出版社：<td class=content>机械工业出版社<td class=label>年份：<td class=content>2013</table></table>",
   "OPAC func=item-global&doc_library=JNU01&doc_number=001011438": "<table><tr><td>详细</td><td></td><td>外借本</td><td>在架上</td><td></td><td>番禺校区流通</td><td>番禺校区中文图书（3楼/4楼）</td><td>TP301.6/126.2</td><td></td><td></td><td></td><td>A1801623</td></tr><tr><td>详细</td><td></td><td>外借本</td><td>20261104</td><td></td><td>石牌校区中文流通</td><td>石牌校区中文理科书库（夹层4楼）</td><td>TP301.6/126.2</td><td></td><td></td><td></td><td>A3297513</td></tr></table>",
@@ -637,6 +1044,27 @@
     "success": true
   },
   "POST /jwapp/sys/funauthapp/api/changeAppRole/wdkb/20200716150916600.do": {
+    "success": true
+  },
+  "POST /jwapp/sys/funauthapp/api/changeAppRole/studentWdksapApp/20200716150916600.do": {
+    "success": true
+  },
+  "POST /jwapp/sys/funauthapp/api/changeAppRole/xjxxbg/20200716150916600.do": {
+    "success": true
+  },
+  "POST /jwapp/sys/funauthapp/api/changeAppRole/kcbcx/20200716150916600.do": {
+    "success": true
+  },
+  "POST /jwapp/sys/funauthapp/api/changeAppRole/qxfacx/20200716150916600.do": {
+    "success": true
+  },
+  "POST /jwapp/sys/funauthapp/api/changeAppRole/xywccx/20200716150916600.do": {
+    "success": true
+  },
+  "POST /jwapp/sys/funauthapp/api/changeAppRole/hksq/20200716150916600.do": {
+    "success": true
+  },
+  "POST /jwapp/sys/funauthapp/api/changeAppRole/wspjyyapp/20200716150916600.do": {
     "success": true
   }
 }

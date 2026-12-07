@@ -1,75 +1,179 @@
-import { invalidArgument } from '../lib/errors.js';
-import { JWXT_BASE } from '../lib/jwxt.js';
-import { notCaptured } from '../lib/not-captured.js';
-import { matchExamWeekType, normalizeExamWeek, parseExamRows } from '../parsers/exam-parser.js';
-import { describeTerm, resolveTerm } from './term.js';
+import { invalidArgument, upstreamChanged } from '../lib/errors.js';
+import { JWXT_ORIGIN, resolveStudentId } from '../lib/jwxt.js';
+import {
+  extractJnuExamWeeks,
+  matchExamWeekType,
+  parseJnuDeferredConfig,
+  parseJnuDeferredExamRows,
+  parseJnuExamRows
+} from '../parsers/exam-parser.js';
+import { describeTerm, normalizeTerm, termToSchoolYear } from './term.js';
 
-const REFERER = `${JWXT_BASE}/mk/#/stuExamInfo`;
+const APP_NAME = 'studentWdksapApp';
+const REFERER = `${JWXT_ORIGIN}/jwapp/sys/${APP_NAME}/*default/index.do#/wdksap`;
+const CURRENT_TERM_PATH = `/jwapp/sys/${APP_NAME}/modules/wdksap/dqxnxq.do`;
+const EXAM_LIST_PATH = `/jwapp/sys/${APP_NAME}/WdksapController/cxxsksap.do`;
+
+const HKSQ_APP = 'hksq';
+const HKSQ_REFERER = `${JWXT_ORIGIN}/jwapp/sys/${HKSQ_APP}/*default/index.do#/hksq`;
+const HKSQ_CONFIG_PATH = `/jwapp/sys/${HKSQ_APP}/modules/hksq/cxcs.do`;
+const HKSQ_LIST_PATH = `/jwapp/sys/${HKSQ_APP}/modules/hksq/hksqcx.do`;
 
 export async function listExamWeeks(client, { term: termOption } = {}) {
-  requireCapturedExamBackend();
-  const term = await resolveTerm(client, termOption);
-  const weeks = await fetchExamWeeks(client, term);
+  const { term, upstreamTerm } = await resolveExamQuery(client, termOption);
+  const rows = await fetchExamRows(client, upstreamTerm);
+  const examWeeks = extractJnuExamWeeks(rows);
   return {
     term,
     termLabel: describeTerm(term),
-    count: weeks.length,
-    examWeeks: weeks.map(normalizeExamWeek)
+    count: examWeeks.length,
+    examWeeks
   };
 }
 
 export async function listExams(client, { term: termOption, type, weekId, raw } = {}) {
-  requireCapturedExamBackend();
-  const term = await resolveTerm(client, termOption);
-  const weeks = await fetchExamWeeks(client, term);
-  const targets = weeks
+  const { term, upstreamTerm } = await resolveExamQuery(client, termOption);
+  const rows = await fetchExamRows(client, upstreamTerm);
+  const allWeeks = extractJnuExamWeeks(rows);
+  const targetWeeks = allWeeks
     .filter((week) => !weekId || String(week.examWeekId) === String(weekId))
     .filter((week) => matchExamWeekType(week, type));
 
-  if ((weekId || type) && targets.length === 0) {
+  if ((weekId || type) && targetWeeks.length === 0) {
     throw invalidArgument(`No exam week matched ${weekId ? `id ${weekId}` : `type ${type}`} in ${term}.`, {
-      available: weeks.map(normalizeExamWeek)
+      available: allWeeks
     });
   }
 
-  const exams = [];
-  const rawResults = [];
-  for (const week of targets) {
-    const body = {
-      acadYear: term,
-      examWeekId: week.examWeekId ?? null,
-      examDate: '',
-      examWeekName: week.examWeekName ?? week.weekName ?? '',
-      examWeekObj: week
-    };
-    const data = await client.post('/examination-manage/classroomResource/queryStuEaxmInfo', body, {
-      query: { code: 'jwxsd_ksxxck' },
-      referer: REFERER
-    });
-    exams.push(...parseExamRows(Array.isArray(data) ? data : [], { term, examWeek: normalizeExamWeek(week) }));
-    if (raw) rawResults.push({ examWeekId: week.examWeekId, data });
-  }
+  const exams = parseJnuExamRows(rows, { term })
+    .filter((entry) => !weekId || String(entry.examWeekId) === String(weekId))
+    .filter((entry) => matchExamWeekType(entry, type));
 
   return {
     term,
     termLabel: describeTerm(term),
-    examWeeks: targets.map(normalizeExamWeek),
+    examWeeks: targetWeeks,
     count: exams.length,
     exams,
-    ...(raw ? { raw: rawResults } : {})
+    ...(raw ? { raw: rows } : {})
   };
 }
 
-function requireCapturedExamBackend() {
-  if (process.env.JNU_BACKEND !== 'mock') {
-    throw notCaptured('JNU examination schedule services');
+export async function listDeferredExams(client, { term: termOption, limit = 20, raw = false } = {}) {
+  const configPayload = await client.postForm(HKSQ_CONFIG_PATH, {
+    CSDM: 'HKGL',
+    ZCSDM: 'HKCSSZ'
+  }, {
+    referer: HKSQ_REFERER,
+    skipCaptureGuard: true
+  });
+  const configRows = extractRows(configPayload, 'cxcs');
+  const configRow = configRows?.[0] ?? null;
+  const windowConfig = parseJnuDeferredConfig(configRow);
+
+  const requestedTerm = normalizeTerm(termOption);
+  const upstreamTerm = requestedTerm === 'current'
+    ? (windowConfig.upstreamTerm ?? await fetchCurrentTermForExams(client))
+    : toUpstreamTerm(requestedTerm);
+  const displayTerm = toDisplayTerm(upstreamTerm);
+
+  const studentId = await resolveStudentId(client);
+  const querySetting = [
+    { name: 'XNXQDM', value: upstreamTerm, linkOpt: 'and', builder: 'equal' },
+    { name: 'XH', value: studentId, linkOpt: 'and', builder: 'equal' },
+    { name: 'TSYYDM', value: 0, linkOpt: 'and', builder: 'equal' }
+  ];
+
+  const payload = await client.postForm(HKSQ_LIST_PATH, {
+    querySetting: JSON.stringify(querySetting),
+    '*order': '-NJDM,-SQSJ,+YXDM,+ZYDM,+BJDM,+XH,+KKDWDM,+KXH',
+    pageSize: String(limit),
+    pageNumber: '1'
+  }, {
+    referer: HKSQ_REFERER,
+    skipCaptureGuard: true
+  });
+
+  const rows = extractRows(payload, 'hksqcx');
+  if (!Array.isArray(rows)) {
+    throw upstreamChanged('hksqcx.do did not return datas.hksqcx.rows.', {
+      keys: Object.keys(payload?.datas ?? payload ?? {})
+    });
   }
+
+  const totalSize = payload?.hksqcx?.totalSize ?? payload?.datas?.hksqcx?.totalSize;
+  const applications = parseJnuDeferredExamRows(rows, { term: displayTerm });
+
+  return {
+    term: displayTerm,
+    termLabel: describeTerm(displayTerm),
+    window: windowConfig,
+    total: typeof totalSize === 'number' && totalSize >= 0 ? totalSize : applications.length,
+    count: applications.length,
+    applications,
+    ...(raw ? { raw: { config: configRow, rows } } : {})
+  };
 }
 
-async function fetchExamWeeks(client, term) {
-  const data = await client.get('/schedule/agg/commonScheduleExamTime/queryExamWeekName', {
-    query: { yearTerm: term },
-    referer: REFERER
+async function resolveExamQuery(client, termOption) {
+  const requestedTerm = normalizeTerm(termOption);
+  const upstreamTerm = requestedTerm === 'current'
+    ? await fetchCurrentTermForExams(client)
+    : toUpstreamTerm(requestedTerm);
+  const displayTerm = toDisplayTerm(upstreamTerm);
+  return { term: displayTerm, upstreamTerm };
+}
+
+async function fetchCurrentTermForExams(client) {
+  const payload = await client.postForm(CURRENT_TERM_PATH, {}, {
+    referer: REFERER,
+    skipCaptureGuard: true
   });
-  return Array.isArray(data) ? data : [];
+  const rows = extractRows(payload, 'dqxnxq');
+  const term = rows?.[0]?.DM ?? rows?.[0]?.XNXQDM;
+  if (!term || String(term).trim() === '') {
+    throw upstreamChanged('dqxnxq.do did not return a current DM/XNXQDM.', {
+      keys: Object.keys(payload?.datas ?? payload ?? {})
+    });
+  }
+  return String(term).trim();
+}
+
+async function fetchExamRows(client, upstreamTerm) {
+  const payload = await client.postForm(EXAM_LIST_PATH, {
+    requestParamStr: JSON.stringify({
+      XNXQDM: upstreamTerm,
+      '*order': '-KSRQ,-KSSJMS'
+    })
+  }, {
+    referer: REFERER,
+    skipCaptureGuard: true
+  });
+  const rows = extractRows(payload, 'cxxsksap');
+  if (!Array.isArray(rows)) {
+    throw upstreamChanged('cxxsksap.do did not return datas.cxxsksap.rows.', {
+      keys: Object.keys(payload?.datas ?? payload ?? {})
+    });
+  }
+  return rows;
+}
+
+function extractRows(payload, moduleKey) {
+  const candidates = [
+    moduleKey ? payload?.[moduleKey]?.rows : null,
+    moduleKey ? payload?.datas?.[moduleKey]?.rows : null,
+    payload?.rows,
+    payload?.datas?.rows
+  ];
+  return candidates.find(Array.isArray) ?? null;
+}
+
+function toUpstreamTerm(term) {
+  const parsed = termToSchoolYear(term);
+  return parsed ? `${parsed.schoolYear}-${parsed.semester}` : null;
+}
+
+function toDisplayTerm(term) {
+  const match = String(term).match(/^(\d{4})-\d{4}-([1-3])$/);
+  return match ? `${match[1]}-${match[2]}` : String(term);
 }

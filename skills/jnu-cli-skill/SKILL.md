@@ -41,7 +41,7 @@ license: MIT
 5. **Uncaptured and removed systems**:
    - If any command returns `UPSTREAM_NOT_CAPTURED`, ask the user to run `jnu-cli dev capture` (or export a HAR and run `jnu-cli dev import-har --file <path>`), then adapt the module from the recorded traffic.
    - Never guess endpoints, and never bypass JNU unified authentication or WebVPN.
-   - `gym`, `lms`, `usc services`, and `usc tasks` have no corresponding JNU system and are not registered commands. Do not invoke or route to them.
+   - `classroom`, `gym`, `lms`, `usc services`, and `usc tasks` have no corresponding JNU system and are not registered commands. Do not invoke or route to them.
 
 ## Command Routing
 
@@ -54,15 +54,17 @@ license: MIT
 | Semester grades, weighted GPA, and rank | `jnu-cli grade list [--term YYYY-N]` |
 | Credit completion overview & score distribution | `jnu-cli grade credits` |
 | Available exam weeks in a term | `jnu-cli exam weeks [--term YYYY-N]` |
-| Exam schedule (all or filtered) | `jnu-cli exam list [--term YYYY-N] [--type "18-19周期末考"\|"10-17周结课考"\|"缓补考"] [--week-id ID]` |
-| List campuses / teaching buildings | `jnu-cli classroom campuses` / `jnu-cli classroom buildings [--campus 校区]` |
-| Find empty classrooms in a building | `jnu-cli classroom empty --building 教学楼 [--campus 校区] [--date YYYY-MM-DD] [--sections 1-2] [--all]` |
+| Exam schedule (all or filtered) | `jnu-cli exam list [--term YYYY-N] [--type "期末考试"\|"补考"\|"缓考"] [--week-id ID]` |
+| Deferred-exam applications (缓考申请) | `jnu-cli exam deferred [--term YYYY-N] [--limit 20]` |
 | CET-4 / CET-6 scores | `jnu-cli cet list [--level 4\|6]` |
 | Undergraduate Office & college notices | `jnu-cli notice list [--category all\|education\|college] [--search 关键词] [--limit 20]` |
-| Graduation credit completion audit | `jnu-cli completion summary` / `jnu-cli completion courses [--category 代码] [--search 关键词]` |
-| Personal training program (个人培养方案) | `jnu-cli program view [--category publicRequired\|...] [--search 关键词]` |
-| Search university-wide course offerings | `jnu-cli catalog search [--term YYYY-N] [--name 课程名] [--teacher 教师] [--department 院系] [--campus 校区]` |
-| Student academic record & warnings | `jnu-cli profile view` |
+| Graduation credit completion audit | `jnu-cli completion summary [--culture-type ID]` / `jnu-cli completion courses [--category 代码] [--search 关键词]` *(course-detail view uncaptured; fails closed in real mode)* |
+| Personal training program (个人培养方案) | `jnu-cli program view [--program-id ID] [--category 分组] [--search 关键词]` |
+| Search university-wide training programs | `jnu-cli program search [--name 方案名] [--grade 年级] [--college 学院] [--major 专业] [--page 1] [--limit 20]` |
+| Search university-wide course offerings | `jnu-cli catalog search [--term YYYY-N] [--name 课程名] [--code 课程代码] [--teacher 教师] [--department 院系] [--campus 校区]` |
+| Student academic record & profile | `jnu-cli profile view` |
+| Teaching evaluation completion status | `jnu-cli eval status [--term YYYY-N]` |
+| Pending teaching evaluation questionnaires | `jnu-cli eval list [--term YYYY-N]` |
 | Search library books & campus call numbers | `jnu-cli library search --query 关键词 [--field any\|title\|author\|isbn\|callno] [--lang zh\|en] [--campus 校区]` |
 | Check per-copy on-shelf status & shelf location | `jnu-cli library holdings --doc 书目号 [--lang zh\|en] [--campus 校区] [--available]` |
 | List unpaid bills in JNU Payment Hall | `jnu-cli fee unpaid` |

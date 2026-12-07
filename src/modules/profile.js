@@ -1,35 +1,38 @@
-import { JWXT_BASE } from '../lib/jwxt.js';
+import { upstreamChanged } from '../lib/errors.js';
+import { JWXT_ORIGIN, resolveStudentId } from '../lib/jwxt.js';
+import { parseJnuProfileRow, sanitizeProfileRaw } from '../parsers/profile-parser.js';
+
+const APP_NAME = 'xjxxbg';
+const REFERER = `${JWXT_ORIGIN}/jwapp/sys/${APP_NAME}/*default/index.do#/xsxxbgsq`;
+const PROFILE_PATH = `/jwapp/sys/${APP_NAME}/modules/xsxxbgsq/cxxsjbxx.do`;
 
 export async function viewProfile(client, { raw = false } = {}) {
-  const roll = await client.get('/student-status/countrystu/studentRollView', {
-    menuId: 'jwxsd_wdxj',
-    referer: `${JWXT_BASE}/mk/studentWeb/#/myStuRoll?code=jwxsd_wdxj`
-  });
-  const alarms = await client.get('/alarm/alarm-archives/studentAlarmNumber', {
-    referer: `${JWXT_BASE}/#/student`
-  });
-
+  const studentId = await resolveStudentId(client);
+  const payload = await client.postForm(
+    PROFILE_PATH,
+    { XH: studentId },
+    { referer: REFERER, skipCaptureGuard: true }
+  );
+  const rows = extractRows(payload, 'cxxsjbxx');
+  if (!Array.isArray(rows)) {
+    throw upstreamChanged('cxxsjbxx.do did not return datas.cxxsjbxx.rows.', {
+      keys: Object.keys(payload?.datas ?? payload ?? {})
+    });
+  }
+  const row = rows[0] ?? null;
   return {
-    profile: roll ? {
-      studentNumber: roll.studentNumber ?? null,
-      name: roll.basicName ?? null,
-      namePinyin: roll.basicNameSpell ?? null,
-      grade: roll.grade ?? roll.admissionGrade ?? null,
-      college: roll.collegeName ?? roll.departmentName ?? null,
-      major: roll.professionName ?? roll.majorName ?? null,
-      className: roll.className ?? roll.stuClassName ?? null,
-      campus: roll.campusName ?? null,
-      schoolSystem: roll.schoolSystem ?? null,
-      enrollmentDate: roll.admissionDate ?? roll.entranceDate ?? null,
-      expectedGraduationDate: roll.expectGraduateDate ?? roll.graduateDate ?? null,
-      status: roll.rollStatusName ?? roll.studentStatusName ?? null
-    } : null,
-    academicWarnings: (Array.isArray(alarms) ? alarms : []).map((item) => ({
-      level: item.name ?? null,
-      type: item.alarmType ?? null,
-      count: Number(item.value ?? 0),
-      color: item.color ?? null
-    })),
-    ...(raw ? { raw: { roll, alarms } } : {})
+    profile: parseJnuProfileRow(row),
+    academicWarnings: [],
+    ...(raw ? { raw: sanitizeProfileRaw(row) } : {})
   };
+}
+
+function extractRows(payload, moduleKey) {
+  const candidates = [
+    moduleKey ? payload?.[moduleKey]?.rows : null,
+    moduleKey ? payload?.datas?.[moduleKey]?.rows : null,
+    payload?.rows,
+    payload?.datas?.rows
+  ];
+  return candidates.find(Array.isArray) ?? null;
 }

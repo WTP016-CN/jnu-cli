@@ -195,10 +195,21 @@ test('CLI contract: JNU term, course, grade, and exam queries succeed against mo
   assert.equal(rawGrades.body.data.raw[0].PSCJ, '90');
   assert.equal(Object.hasOwn(rawGrades.body.data.grades[0], 'QMCJ'), false);
 
-  const exams = await invoke(['exam', 'list', '--type', '18-19周期末考']);
+  const exams = await invoke(['exam', 'list', '--type', '期末考试']);
   assert.equal(exams.code, 0);
-  assert.equal(exams.body.data.count, 1);
-  assert.equal(exams.body.data.exams[0].location, '东校区公教楼D302');
+  assert.equal(exams.body.data.term, '2026-1');
+  assert.equal(exams.body.data.count, 3);
+  assert.equal(exams.body.data.exams[0].examDate, '2027-01-11');
+  assert.equal(exams.body.data.exams[0].courseName, '高等数学Ⅰ');
+  assert.equal(exams.body.data.exams[0].location, '番禺教学大楼502室');
+  assert.equal(exams.body.data.exams[0].seatNumber, '12');
+  assert.equal(exams.body.data.exams[0].durationMinutes, 120);
+  assert.equal(exams.body.data.exams[1].location, null);
+  assert.equal(exams.body.data.exams[1].seatNumber, null);
+  assert.equal(exams.body.data.exams[2].examDate, '2027-01-19');
+  assert.equal(exams.body.data.exams[2].courseName, '数据结构与算法');
+  assert.equal(exams.body.data.exams[2].location, '番禺教学大楼214室');
+  assert.equal(exams.body.data.exams[2].durationMinutes, 110);
 });
 
 test('CLI contract: returns structured LOGIN_REQUIRED when session is missing', async () => {
@@ -233,12 +244,7 @@ test('CLI contract: returns UNKNOWN_COMMAND and INVALID_ARGUMENT with exit code 
   assert.equal(badArg.body.error.code, 'INVALID_ARGUMENT');
 });
 
-test('CLI contract: classroom, cet, notice, completion, program, catalog, profile, and export-ics', async () => {
-  const rooms = await invoke(['classroom', 'empty', '--campus', '东校园', '--building', '公教楼', '--date', '2026-10-26', '--sections', '1-2']);
-  assert.equal(rooms.code, 0);
-  assert.equal(rooms.body.data.count, 1);
-  assert.equal(rooms.body.data.classrooms[0].classroom, 'B201');
-
+test('CLI contract: cet, notice, completion, program, catalog, profile, and export-ics', async () => {
   const cet6 = await invoke(['cet', 'list', '--level', '6']);
   assert.equal(cet6.code, 0);
   assert.equal(cet6.body.data.count, 1);
@@ -252,7 +258,8 @@ test('CLI contract: classroom, cet, notice, completion, program, catalog, profil
   const comp = await invoke(['completion', 'summary']);
   assert.equal(comp.code, 0);
   assert.equal(comp.body.data.overview.completionRate, 75.0);
-  assert.equal(comp.body.data.categories[0].categoryName, '公必');
+  assert.equal(comp.body.data.overview.enrolledCredits, 18);
+  assert.equal(comp.body.data.categories[0].categoryName, '通识教育必修课');
 
   const compCourses = await invoke(['completion', 'courses', '--search', '形势']);
   assert.equal(compCourses.code, 0);
@@ -261,17 +268,40 @@ test('CLI contract: classroom, cet, notice, completion, program, catalog, profil
   const prog = await invoke(['program', 'view']);
   assert.equal(prog.code, 0);
   assert.equal(prog.body.data.student.professionName, '计算机科学与技术');
-  assert.equal(prog.body.data.courseGroups.publicRequired.count, 1);
+  assert.equal(prog.body.data.totalCourses, 2);
+  assert.equal(prog.body.data.courseGroups['通识教育必修课'].count, 1);
+
+  const progSearch = await invoke(['program', 'search', '--grade', '2023']);
+  assert.equal(progSearch.code, 0);
+  assert.equal(progSearch.body.data.count, 2);
+  assert.equal(progSearch.body.data.programs[0].programId, 'MOCK-PROG-001');
 
   const cat = await invoke(['catalog', 'search', '--name', '数据结构']);
   assert.equal(cat.code, 0);
-  assert.equal(cat.body.data.count, 1);
+  assert.equal(cat.body.data.count, 2);
   assert.equal(cat.body.data.courses[0].courseCode, 'DCS201');
 
   const prof = await invoke(['profile', 'view']);
   assert.equal(prof.code, 0);
   assert.equal(prof.body.data.profile.name, '张三');
-  assert.equal(prof.body.data.academicWarnings[0].count, 0);
+  assert.equal(prof.body.data.profile.major, '计算机科学与技术');
+  assert.deepEqual(prof.body.data.academicWarnings, []);
+
+  const deferred = await invoke(['exam', 'deferred']);
+  assert.equal(deferred.code, 0);
+  assert.equal(deferred.body.data.window.enabled, true);
+  assert.equal(deferred.body.data.count, 1);
+  assert.equal(deferred.body.data.applications[0].courseCode, 'DCS201');
+
+  const evStatus = await invoke(['eval', 'status']);
+  assert.equal(evStatus.code, 0);
+  assert.equal(evStatus.body.data.total, 2);
+  assert.equal(evStatus.body.data.pending, 1);
+
+  const evList = await invoke(['eval', 'list']);
+  assert.equal(evList.code, 0);
+  assert.equal(evList.body.data.count, 1);
+  assert.equal(evList.body.data.evaluations[0].batchName, '26271课程评估');
 
   const ics = await invoke(['course', 'export-ics', '--term', '2026-1', '--week', '8']);
   assert.equal(ics.code, 0);

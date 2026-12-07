@@ -8,9 +8,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { exitCodeFor, toErrorPayload } from '../src/lib/errors.js';
+import { JwxtClient } from '../src/lib/jwxt.js';
 import { notCaptured } from '../src/lib/not-captured.js';
 import { run } from '../src/main.js';
-import { listExams, listExamWeeks } from '../src/modules/exam.js';
+import { listCetScores } from '../src/modules/cet.js';
+import { recordResponse } from '../src/modules/dev.js';
+import { listNotices } from '../src/modules/notice.js';
 
 async function invoke(args, env = {}) {
   const previous = {};
@@ -64,20 +67,22 @@ test('notCaptured returns the deterministic JNU capture guard error', () => {
   assert.match(error.hint, /Use an authenticated recording/);
 });
 
-test('exam module fails closed before touching a real-mode client', async () => {
-  let clientAccesses = 0;
-  const client = new Proxy({}, {
-    get() {
-      clientAccesses += 1;
-      return () => {
-        throw new Error('exam real mode touched the client');
-      };
+test('uncaptured JWXT modules fail closed before touching fetch in real mode', async () => {
+  let networkCalls = 0;
+  const client = new JwxtClient({
+    state: {
+      cookies: [{ name: 'JSESSIONID', value: 'mock', domain: 'jw.jnu.edu.cn', path: '/', expires: -1 }]
+    },
+    persist: false,
+    fetchImpl: async () => {
+      networkCalls += 1;
+      throw new Error('uncaptured real mode touched fetch');
     }
   });
 
   for (const operation of [
-    () => listExamWeeks(client),
-    () => listExams(client)
+    () => listCetScores(client),
+    () => listNotices(client)
   ]) {
     await assert.rejects(operation, (error) => {
       const payload = toErrorPayload(error);
@@ -88,23 +93,38 @@ test('exam module fails closed before touching a real-mode client', async () => 
       return true;
     });
   }
-  assert.equal(clientAccesses, 0);
+  assert.equal(networkCalls, 0);
 });
 
 test('exam commands retain structured fixture-backed output in mock mode', async () => {
-  const weeks = await invoke(['exam', 'weeks', '--term', '2025-1'], { JNU_MOCK_FILE: FIXTURE });
+  const weeks = await invoke(['exam', 'weeks', '--term', '2026-1'], { JNU_MOCK_FILE: FIXTURE });
   assert.equal(weeks.code, 0);
   assert.equal(weeks.body.ok, true);
   assert.equal(weeks.body.data.count, 1);
-  assert.equal(weeks.body.data.examWeeks[0].examWeekId, 'EW18');
-  assert.equal(weeks.body.data.examWeeks[0].examWeekName, '18-19周期末考');
+  assert.equal(weeks.body.data.examWeeks[0].examWeekId, 'EXAM-2026-1-FINAL');
+  assert.equal(weeks.body.data.examWeeks[0].examWeekName, '(本)2026-2027学年 第1学期 期末考试');
+  assert.equal(weeks.body.data.examWeeks[0].startDate, '2027-01-11');
+  assert.equal(weeks.body.data.examWeeks[0].endDate, '2027-01-19');
+  assert.equal(weeks.body.data.examWeeks[0].examCount, 3);
 
-  const exams = await invoke(['exam', 'list', '--term', '2025-1', '--type', '18-19周期末考'], { JNU_MOCK_FILE: FIXTURE });
+  const exams = await invoke(
+    ['exam', 'list', '--term', '2026-1', '--week-id', 'EXAM-2026-1-FINAL', '--raw'],
+    { JNU_MOCK_FILE: FIXTURE }
+  );
   assert.equal(exams.code, 0);
   assert.equal(exams.body.ok, true);
-  assert.equal(exams.body.data.count, 1);
-  assert.equal(exams.body.data.exams[0].courseName, '数据结构与算法');
-  assert.equal(exams.body.data.exams[0].location, '东校区公教楼D302');
+  assert.equal(exams.body.data.count, 3);
+  assert.equal(exams.body.data.exams[0].courseName, '高等数学Ⅰ');
+  assert.equal(exams.body.data.exams[0].location, '番禺教学大楼502室');
+  assert.equal(Object.hasOwn(exams.body.data.exams[0], 'XH'), false);
+  assert.equal(exams.body.data.raw[0].KCM, '数据结构与算法');
+
+  const invalidType = await invoke(['exam', 'list', '--term', '2026-1', '--type', '不存在类型'], {
+    JNU_MOCK_FILE: FIXTURE
+  });
+  assert.equal(invalidType.code, 2);
+  assert.equal(invalidType.body.ok, false);
+  assert.equal(invalidType.body.error.code, 'INVALID_ARGUMENT');
 });
 
 test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', async () => {
@@ -126,6 +146,14 @@ test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', asyn
 
   const categories = await invoke(['lms', 'categories'], realEnv);
   assertCommandUnavailable(categories, 'lms categories');
+
+  const classroomEmpty = await invoke(['classroom', 'empty'], realEnv);
+  assert.equal(classroomEmpty.code, 2);
+  assert.equal(classroomEmpty.body.error.code, 'UNKNOWN_COMMAND');
+
+  const compCourses = await invoke(['completion', 'courses'], realEnv);
+  assert.equal(compCourses.code, 4);
+  assert.equal(compCourses.body.error.code, 'UPSTREAM_NOT_CAPTURED');
 });
 
 function assertCommandUnavailable(result, command) {
@@ -279,6 +307,272 @@ test('dev import-har truncates oversized JSON bodies without emitting invalid mo
   assert.equal(capture.entries[0].bodyTruncated, true);
   assert.equal(capture.entries[0].body.truncated, true);
   assert.equal(capture.entries[0].body.preview, largeText.slice(0, 1000));
+});
+
+test('dev import-har captures sanitized referer, requestContentType, and postData across formats', async () => {
+  const metadataHarFile = join(tempHome, 'metadata.har');
+  const querySetting = JSON.stringify([
+    { name: 'XNXQDM', value: '2026-1', linkOpt: 'and', builder: 'm_value_equal' }
+  ]);
+  const formBody = new URLSearchParams({
+    querySetting,
+    code: 'jwxsd_ksxxck',
+    password: 'my-secret-password',
+    csrfToken: 'csrf-123'
+  }).toString() + '&tag=a&tag=b';
+
+  const har = {
+    log: {
+      version: '1.2',
+      entries: [
+        {
+          startedDateTime: '2026-10-26T04:00:00.000Z',
+          _resourceType: 'xhr',
+          request: {
+            method: 'POST',
+            url: 'https://jw.jnu.edu.cn/jwapp/sys/ksap/modules/ksap/cxxsksap.do',
+            headers: [
+              { name: 'Referer', value: 'https://jw.jnu.edu.cn/jwapp/sys/ksap/*default/index.do?_t=999&ticket=ST-secret#/ksap' },
+              { name: 'Content-Type', value: 'application/x-www-form-urlencoded; charset=UTF-8' }
+            ],
+            postData: {
+              mimeType: 'application/x-www-form-urlencoded; charset=UTF-8',
+              text: formBody
+            }
+          },
+          response: {
+            status: 200,
+            headers: [{ name: 'Content-Type', value: 'application/json' }],
+            content: { text: '{"code":"0","datas":{"rows":[]}}' }
+          }
+        },
+        {
+          startedDateTime: '2026-10-26T04:00:01.000Z',
+          _resourceType: 'fetch',
+          request: {
+            method: 'POST',
+            url: 'https://jw.jnu.edu.cn/jwapp/sys/ksap/api/query.do',
+            headers: [
+              { name: 'content-type', value: 'application/json;charset=UTF-8' }
+            ],
+            postData: {
+              mimeType: 'application/json',
+              text: JSON.stringify({
+                acadYear: '2026-1',
+                code: 'exam',
+                nested: { token: 'bearer-xyz', access_token: 'tok-1', keep: true }
+              })
+            }
+          },
+          response: {
+            status: 200,
+            headers: [{ name: 'content-type', value: 'application/json' }],
+            content: { text: '{"ok":true}' }
+          }
+        },
+        {
+          startedDateTime: '2026-10-26T04:00:02.000Z',
+          _resourceType: 'xhr',
+          request: {
+            method: 'POST',
+            url: 'https://jw.jnu.edu.cn/jwapp/sys/ksap/params.do',
+            headers: [],
+            postData: {
+              mimeType: 'application/x-www-form-urlencoded',
+              params: [
+                { name: 'XNXQDM', value: '2026-1' },
+                { name: 'secretKey', value: 'top-secret' }
+              ]
+            }
+          },
+          response: {
+            status: 200,
+            headers: [{ name: 'content-type', value: 'application/json' }],
+            content: { text: '{"ok":true}' }
+          }
+        },
+        {
+          startedDateTime: '2026-10-26T04:00:03.000Z',
+          _resourceType: 'xhr',
+          request: {
+            method: 'POST',
+            url: 'https://icas.jnu.edu.cn/authserver/login',
+            headers: [{ name: 'Content-Type', value: 'application/x-www-form-urlencoded' }],
+            postData: { text: 'username=20260001&lt=LT-1&execution=e1s1' }
+          },
+          response: {
+            status: 200,
+            headers: [{ name: 'content-type', value: 'application/json' }],
+            content: { text: '{"result":"ok"}' }
+          }
+        },
+        {
+          startedDateTime: '2026-10-26T04:00:04.000Z',
+          _resourceType: 'xhr',
+          request: {
+            method: 'POST',
+            url: 'https://auth4.jnu.edu.cn/api/verify',
+            headers: [{ name: 'Content-Type', value: 'application/json' }],
+            postData: { text: '{"username":"u","pwd":"p"}' }
+          },
+          response: {
+            status: 200,
+            headers: [{ name: 'content-type', value: 'application/json' }],
+            content: { text: '{"result":"ok"}' }
+          }
+        },
+        {
+          startedDateTime: '2026-10-26T04:00:05.000Z',
+          _resourceType: 'xhr',
+          request: {
+            method: 'POST',
+            url: 'https://jw.jnu.edu.cn/jwapp/sys/upload.do',
+            headers: [{ name: 'Content-Type', value: 'multipart/form-data; boundary=----WebKitFormBoundary' }],
+            postData: { text: '------WebKitFormBoundary\r\nContent-Disposition: form-data; name="file"\r\n' }
+          },
+          response: {
+            status: 200,
+            headers: [{ name: 'content-type', value: 'application/json' }],
+            content: { text: '{"uploaded":true}' }
+          }
+        },
+        {
+          startedDateTime: '2026-10-26T04:00:06.000Z',
+          _resourceType: 'xhr',
+          request: {
+            method: 'POST',
+            url: 'https://jw.jnu.edu.cn/jwapp/sys/oversized.do',
+            headers: [{ name: 'Content-Type', value: 'application/json' }],
+            postData: { text: JSON.stringify({ data: 'a'.repeat(100_005) }) }
+          },
+          response: {
+            status: 200,
+            headers: [{ name: 'content-type', value: 'application/json' }],
+            content: { text: '{"ok":true}' }
+          }
+        }
+      ]
+    }
+  };
+  await writeFile(metadataHarFile, JSON.stringify(har), 'utf8');
+
+  const result = await invoke(['dev', 'import-har', '--file', metadataHarFile]);
+  assert.equal(result.code, 0);
+
+  const capture = JSON.parse(readFileSync(result.body.data.file, 'utf8'));
+  assert.equal(capture.entries.length, 7);
+
+  const [formEntry, jsonEntry, paramsEntry, icasEntry, auth4Entry, multipartEntry, oversizedEntry] = capture.entries;
+
+  assert.equal(
+    formEntry.referer,
+    'https://jw.jnu.edu.cn/jwapp/sys/ksap/*default/index.do?ticket=%3Credacted%3E#/ksap'
+  );
+  assert.equal(formEntry.requestContentType, 'application/x-www-form-urlencoded; charset=UTF-8');
+  assert.equal(formEntry.postDataTruncated, false);
+  assert.deepEqual(formEntry.postData, {
+    querySetting,
+    code: 'jwxsd_ksxxck',
+    password: '<redacted>',
+    csrfToken: '<redacted>',
+    tag: ['a', 'b']
+  });
+
+  assert.equal(jsonEntry.referer, null);
+  assert.equal(jsonEntry.requestContentType, 'application/json;charset=UTF-8');
+  assert.equal(jsonEntry.postDataTruncated, false);
+  assert.deepEqual(jsonEntry.postData, {
+    acadYear: '2026-1',
+    code: 'exam',
+    nested: { token: '<redacted>', access_token: '<redacted>', keep: true }
+  });
+
+  assert.equal(paramsEntry.requestContentType, 'application/x-www-form-urlencoded');
+  assert.deepEqual(paramsEntry.postData, {
+    XNXQDM: '2026-1',
+    secretKey: '<redacted>'
+  });
+
+  assert.equal(icasEntry.postData, '<redacted>');
+  assert.equal(icasEntry.postDataTruncated, false);
+  assert.equal(auth4Entry.postData, '<redacted>');
+  assert.equal(auth4Entry.postDataTruncated, false);
+
+  assert.equal(multipartEntry.postData, '<redacted:multipart>');
+  assert.equal(multipartEntry.postDataTruncated, false);
+
+  assert.equal(oversizedEntry.postDataTruncated, true);
+  assert.equal(oversizedEntry.postData.truncated, true);
+  assert.ok(oversizedEntry.postData.length > 100_000);
+});
+
+test('recordResponse captures referer, requestContentType, and sanitized postData for dev capture', async () => {
+  const mockResponse = ({
+    method = 'POST',
+    url,
+    requestUrl,
+    headers = {},
+    postData = null,
+    responseBody = '{"code":"0"}'
+  }) => ({
+    url: () => url,
+    status: () => 200,
+    headers: () => ({ 'content-type': 'application/json; charset=utf-8' }),
+    text: async () => responseBody,
+    request: () => ({
+      method: () => method,
+      url: () => requestUrl ?? url,
+      resourceType: () => 'xhr',
+      headers: () => headers,
+      postData: () => postData
+    })
+  });
+
+  const formEntry = await recordResponse(mockResponse({
+    url: 'https://jw.jnu.edu.cn/jwapp/sys/ksap/modules/ksap/cxxsksap.do?_t=123',
+    headers: {
+      referer: 'https://jw.jnu.edu.cn/jwapp/sys/ksap/*default/index.do?token=secret&_t=1#/ksap',
+      'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      menuid: 'ksap'
+    },
+    postData: 'XNXQDM=2026-1&code=ksap_query&pwd=hidden'
+  }));
+  assert.equal(formEntry.referer, 'https://jw.jnu.edu.cn/jwapp/sys/ksap/*default/index.do?token=%3Credacted%3E#/ksap');
+  assert.equal(formEntry.requestContentType, 'application/x-www-form-urlencoded; charset=UTF-8');
+  assert.equal(formEntry.menuid, 'ksap');
+  assert.equal(formEntry.postDataTruncated, false);
+  assert.deepEqual(formEntry.postData, {
+    XNXQDM: '2026-1',
+    code: 'ksap_query',
+    pwd: '<redacted>'
+  });
+
+  const jsonEntry = await recordResponse(mockResponse({
+    url: 'https://jw.jnu.edu.cn/jwapp/sys/ksap/api/detail.do',
+    headers: { 'content-type': 'application/json' },
+    postData: JSON.stringify({ weekId: 'W1', sessionKey: 's-123' })
+  }));
+  assert.deepEqual(jsonEntry.postData, { weekId: 'W1', sessionKey: '<redacted>' });
+  assert.equal(jsonEntry.postDataTruncated, false);
+
+  const authEntry = await recordResponse(mockResponse({
+    url: 'https://icas.jnu.edu.cn/authserver/check',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    postData: 'username=20260001&password=secret'
+  }));
+  assert.equal(authEntry.postData, '<redacted>');
+  assert.equal(authEntry.postDataTruncated, false);
+
+  const getEntry = await recordResponse(mockResponse({
+    method: 'GET',
+    url: 'https://jw.jnu.edu.cn/jsonp/userDesktopInfo.json?type=',
+    headers: { referer: 'https://jw.jnu.edu.cn/new/index.html' },
+    postData: null
+  }));
+  assert.equal(getEntry.referer, 'https://jw.jnu.edu.cn/new/index.html');
+  assert.equal(getEntry.requestContentType, null);
+  assert.equal(getEntry.postData, null);
+  assert.equal(getEntry.postDataTruncated, false);
 });
 
 test('silab login/status use JNU naming and an isolated mock/real cookie state', async () => {

@@ -1,6 +1,6 @@
 # jnu-cli
 
-[![CI](https://github.com/NoodleStormno/jnu-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/NoodleStormno/jnu-cli/actions/workflows/ci.yml)
+[![CI](https://github.com/WTP016-CN/jnu-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/WTP016-CN/jnu-cli/actions/workflows/ci.yml)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -8,7 +8,7 @@
 
 把常用教务查询封装成稳定命令和结构化 JSON 输出，供人类终端或 Codex、Claude Code、Cursor 等 AI Agent 直接调用。**不收集账号密码**，通过本机浏览器完成统一身份认证后复用会话。
 
-> 本项目由暨大学生个人开发维护，非官方工具。问题反馈与功能建议欢迎提交 [Issue](https://github.com/NoodleStormno/jnu-cli/issues)。
+> 本项目由暨大学生个人开发维护，非官方工具。问题反馈与功能建议欢迎提交 [Issue](https://github.com/WTP016-CN/jnu-cli/issues)。
 
 ---
 
@@ -29,7 +29,7 @@
 ### 1. 克隆并安装
 
 ```bash
-git clone https://github.com/NoodleStormno/jnu-cli.git
+git clone https://github.com/WTP016-CN/jnu-cli.git
 cd jnu-cli
 npm install
 npm link        # 可选：将 jnu-cli 链接到全局 PATH
@@ -38,7 +38,7 @@ npm link        # 可选：将 jnu-cli 链接到全局 PATH
 ### 2. 安装给 AI Agent（可选）
 
 ```bash
-npx skills add https://github.com/NoodleStormno/jnu-cli --skill jnu-cli-skill --global
+npx skills add https://github.com/WTP016-CN/jnu-cli --skill jnu-cli-skill --global
 ```
 
 ### 3. 检查环境与登录
@@ -59,7 +59,7 @@ jnu-cli auth status
 
 - **可用**：本地命令或已验证入口可直接运行。
 - **已适配，需抓包**：模块已保留；真实请求只有在接口经过验证抓包后才能运行，否则失败关闭并返回 `UPSTREAM_NOT_CAPTURED`。
-- **已移除**：`gym`、`lms`、`usc services`、`usc tasks` 无暨南大学对应系统，不再出现在命令表或帮助中。`fee unpaid` 属于 `fee.jnu.edu.cn` 交费大厅，继续保留。
+- **已移除**：`classroom`、`gym`、`lms`、`usc services`、`usc tasks` 无暨南大学对应系统，不再出现在命令表或帮助中。`fee unpaid` 属于 `fee.jnu.edu.cn` 交费大厅，继续保留。
 
 | 模块 | 命令 | 说明 |
 |---|---|---|
@@ -72,20 +72,21 @@ jnu-cli auth status
 | 个人课表 | `jnu-cli course today [--date YYYY-MM-DD]` | 已适配，需抓包：查询今天或指定日期的课程安排 |
 | | `jnu-cli course list [--term YYYY-N] [--week N] [--weekday 1..7]` | 已适配，需抓包：查询指定学期、教学周、星期的课表 |
 | | `jnu-cli course export-ics [--week N \| --from-week M --to-week N] [--out a.ics]` | 已适配，需抓包：导出 RFC 5545 `.ics` 日历文件 |
-| 成绩与学分 | `jnu-cli grade list [--term YYYY-N]` | 已适配，需抓包：查询学期成绩单、本地计算绩点及官方排名汇总 |
-| | `jnu-cli grade credits` | 已适配，需抓包：查询毕业学分修读进度与分数段分布 |
-| | `jnu-cli cet list [--level 4\|6]` | 已适配，需抓包：查询四六级笔试总分与分项成绩 |
-| 考试安排 | `jnu-cli exam weeks [--term YYYY-N]` | 已适配，需抓包：查询学期内设置的考试周 |
-| | `jnu-cli exam list [--term YYYY-N] [--type 类别] [--week-id ID]` | 已适配，需抓包：查询考试科目、日期、时间、时长与考场地点 |
-| 空闲教室 | `jnu-cli classroom campuses` | 已适配，需抓包：查询全校校区列表与代码 |
-| | `jnu-cli classroom buildings [--campus 校区]` | 已适配，需抓包：查询指定校区下的教学楼列表 |
-| | `jnu-cli classroom empty --building 教学楼 [--campus 校区] [--date YYYY-MM-DD] [--sections 1-4]` | 已适配，需抓包：查询指定教学楼在目标日期与节次范围内的空闲教室 |
-| 教务通知 | `jnu-cli notice list [--category all\|education\|college] [--search 关键词] [--limit 20]` | 已适配，需抓包：查询教务部与院系发布的通知公告 |
-| 毕业审核 | `jnu-cli completion summary` | 已适配，需抓包：查询毕业学分总体完成率与学分明细 |
-| | `jnu-cli completion courses [--category 代码] [--search 关键词]` | 已适配，需抓包：查询毕业审核课程完成情况清单 |
-| 培养方案 | `jnu-cli program view [--category 分组] [--search 关键词]` | 已适配，需抓包：查看个人培养方案与课程表 |
-| 全校开课 | `jnu-cli catalog search [--term YYYY-N] [--name 课程] [--teacher 教师] [--campus 校区]` | 已适配，需抓包：检索全校开课课程 |
-| 学籍预警 | `jnu-cli profile view` | 已适配，需抓包：查看个人学籍信息与学业预警状态 |
+| 成绩与学分 | `jnu-cli grade list [--term YYYY-N]` | 已适配并验证：查询学期成绩单与绩点汇总 |
+| | `jnu-cli grade credits` | 需抓包：查询毕业学分修读进度与分数段分布（真实模式失败关闭） |
+| | `jnu-cli cet list [--level 4\|6]` | 需抓包：查询四六级笔试总分与分项成绩（真实模式失败关闭） |
+| 考试安排 | `jnu-cli exam weeks [--term YYYY-N]` | 已适配并验证：查询学期内设置的考试周 |
+| | `jnu-cli exam list [--term YYYY-N] [--type 类别] [--week-id ID]` | 已适配并验证：查询考试科目、日期、时间、时长与考场地点 |
+| | `jnu-cli exam deferred [--term YYYY-N] [--limit 20]` | 已按抓包适配（待真实验证）：查询缓考申请记录与申请开放配置 |
+| 教务通知 | `jnu-cli notice list [--category all\|education\|college] [--search 关键词] [--limit 20]` | 需抓包：查询教务部与院系发布的通知公告（真实模式失败关闭） |
+| 毕业审核 | `jnu-cli completion summary [--culture-type ID]` | 已按抓包适配（待真实验证）：查询学业完成情况与课程组修读学分 |
+| | `jnu-cli completion courses [--category 代码] [--search 关键词]` | 需抓包：课程组明细接口尚未捕获（真实模式返回 `UPSTREAM_NOT_CAPTURED`） |
+| 培养方案 | `jnu-cli program view [--program-id ID] [--category 分组] [--search 关键词]` | 已按抓包适配（待真实验证）：查看个人或指定培养方案与课程表 |
+| | `jnu-cli program search [--name 方案名] [--grade 年级] [--college 学院] [--major 专业]` | 已按抓包适配（待真实验证）：检索全校培养方案列表 |
+| 全校开课 | `jnu-cli catalog search [--term YYYY-N] [--name 课程] [--code 代码] [--teacher 教师] [--department 院系] [--campus 校区]` | 已按抓包适配（待真实验证）：检索全校开课课程 |
+| 学籍信息 | `jnu-cli profile view` | 已按抓包适配（待真实验证）：查看脱敏后的个人学籍基本信息 |
+| 网上评教 | `jnu-cli eval status [--term YYYY-N]` | 已按抓包适配（待真实验证）：查询网上评教批次完成情况与公告 |
+| | `jnu-cli eval list [--term YYYY-N]` | 已按抓包适配（待真实验证）：查询待评教学问卷列表 |
 | 图书检索 | `jnu-cli library search --query 关键词 [--field any\|title\|author\|isbn\|callno] [--lang zh\|en] [--campus 校区]` | 已适配，需抓包：免登录检索暨南大学图书馆（`lib.jnu.edu.cn`）馆藏书目与馆藏分布 |
 | | `jnu-cli library holdings --doc 书目号 [--lang zh\|en] [--campus 校区] [--available]` | 已适配，需抓包：免登录查询指定书目的单册借阅状态与架位 |
 | 交费大厅 | `jnu-cli fee unpaid` | 已适配，需抓包：查询暨南大学交费大厅（`fee.jnu.edu.cn`）个人待缴费用账单 |
@@ -144,7 +145,7 @@ $ jnu-cli course today
 ```text
 User / AI Agent
   -> jnu-cli CLI (src/main.js, structured JSON contract)
-  -> Domain modules (term / course / grade / exam / auth / doctor / dev)
+  -> Domain modules (term / course / grade / exam / eval / profile / catalog / program / completion / auth / doctor / dev)
   -> Pure parsers (src/parsers/*-parser.js)
   -> JwxtClient (src/lib/jwxt.js, Node fetch + CookieJar, ~/.jnu-cli/session.json)
   -> JNU systems after verified capture (jw.jnu.edu.cn / lib.jnu.edu.cn / ...)

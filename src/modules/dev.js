@@ -8,6 +8,8 @@ import { CliError, invalidArgument } from '../lib/errors.js';
 const DEFAULT_START_URL = 'https://jw.jnu.edu.cn';
 const MAX_ENTRIES = 400;
 const MAX_BODY_CHARS = 2_000_000;
+const MAX_POST_DATA_CHARS = 100_000;
+const AUTH_HOST_PATTERN = /^(?:icas|auth\d*|cas)\.jnu\.edu\.cn$/i;
 const SECRET_QUERY_KEYS = new Set([
   'access_token',
   'assertion',
@@ -21,6 +23,33 @@ const SECRET_QUERY_KEYS = new Set([
   'ticket',
   'token'
 ]);
+const SECRET_POST_KEYS = new Set([
+  'access_token',
+  'assertion',
+  'authorization',
+  'castgc',
+  'cookie',
+  'credential',
+  'csrf',
+  'csrftoken',
+  '_csrf',
+  'execution',
+  'id_token',
+  'lt',
+  'pass',
+  'passwd',
+  'password',
+  'pwd',
+  'refresh_token',
+  'salt',
+  'secret',
+  'session',
+  'sid',
+  'tgc',
+  'ticket',
+  'token'
+]);
+const SECRET_KEY_PATTERN = /pass(?:word|wd)?|pwd|secret|token|ticket|cookie|authorization|credential|csrf|castgc|session/i;
 
 /**
  * Open the JNU JWXT site in a persistent browser profile and record JSON
@@ -183,7 +212,7 @@ export async function importHar({ file, out } = {}) {
   };
 }
 
-async function recordResponse(response) {
+export async function recordResponse(response) {
   const request = response.request();
   const resourceType = request.resourceType();
   if (!['xhr', 'fetch'].includes(resourceType)) return null;
@@ -200,6 +229,24 @@ async function recordResponse(response) {
   const parsed = parseJsonText(text);
   if (!parsed.ok) return null;
 
+  const requestHeaders = typeof request.headers === 'function' ? (request.headers() ?? {}) : {};
+  const referer = objectHeaderValue(requestHeaders, 'referer');
+  const requestContentType = objectHeaderValue(requestHeaders, 'content-type');
+  let rawPostData = null;
+  try {
+    rawPostData = typeof request.postData === 'function' ? request.postData() : null;
+  } catch {
+    rawPostData = null;
+  }
+  const requestUrls = [
+    typeof request.url === 'function' ? request.url() : null,
+    response.url()
+  ].filter(Boolean);
+  const postData = parsePostData(rawPostData, {
+    contentType: requestContentType,
+    urls: requestUrls
+  });
+
   return {
     at: new Date().toISOString(),
     method: request.method().toUpperCase(),
@@ -207,7 +254,11 @@ async function recordResponse(response) {
     status: response.status(),
     resourceType,
     contentType,
-    menuid: request.headers().menuid ?? null,
+    menuid: objectHeaderValue(requestHeaders, 'menuid'),
+    referer: referer ? redactUrl(referer) : null,
+    requestContentType,
+    postData: postData.value,
+    postDataTruncated: postData.truncated,
     body: parsed.value,
     bodyTruncated: parsed.truncated
   };
@@ -236,6 +287,17 @@ function entryFromHar(entry) {
   const parsed = parseJsonText(text);
   if (!parsed.ok) return null;
 
+  const referer = headerValue(request.headers, 'referer');
+  const requestContentType =
+    headerValue(request.headers, 'content-type') ??
+    request.postData?.mimeType ??
+    null;
+  const postData = parsePostData(request.postData?.text ?? null, {
+    contentType: requestContentType,
+    urls: [request.url],
+    harParams: request.postData?.params
+  });
+
   const startedAt = Date.parse(entry.startedDateTime);
   return {
     at: Number.isNaN(startedAt) ? new Date().toISOString() : new Date(startedAt).toISOString(),
@@ -245,6 +307,10 @@ function entryFromHar(entry) {
     resourceType: resourceType || 'xhr',
     contentType,
     menuid: headerValue(request.headers, 'menuid'),
+    referer: referer ? redactUrl(referer) : null,
+    requestContentType,
+    postData: postData.value,
+    postDataTruncated: postData.truncated,
     body: parsed.value,
     bodyTruncated: parsed.truncated
   };
@@ -290,6 +356,150 @@ function headerValue(headers, name) {
   return match?.value === undefined ? null : String(match.value);
 }
 
+function objectHeaderValue(headers, name) {
+  if (!headers || typeof headers !== 'object') return null;
+  if (Object.hasOwn(headers, name) && headers[name] !== undefined && headers[name] !== null) {
+    return String(headers[name]);
+  }
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === name && value !== undefined && value !== null) {
+      return String(value);
+    }
+  }
+  return null;
+}
+
+function isSecretPostKey(key) {
+  const lower = String(key ?? '').toLowerCase();
+  return SECRET_POST_KEYS.has(lower) || SECRET_KEY_PATTERN.test(lower);
+}
+
+function isAuthHost(urlString) {
+  try {
+    const url = new URL(String(urlString));
+    return AUTH_HOST_PATTERN.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function redactJsonWithStatus(value) {
+  if (Array.isArray(value)) {
+    let changed = false;
+    const items = value.map((item) => {
+      const next = redactJsonWithStatus(item);
+      if (next.changed) changed = true;
+      return next.value;
+    });
+    return { value: items, changed };
+  }
+  if (!value || typeof value !== 'object') return { value, changed: false };
+  let changed = false;
+  const out = {};
+  for (const [key, entryValue] of Object.entries(value)) {
+    if (isSecretPostKey(key)) {
+      if (entryValue !== '<redacted>') changed = true;
+      out[key] = '<redacted>';
+    } else {
+      const next = redactJsonWithStatus(entryValue);
+      if (next.changed) changed = true;
+      out[key] = next.value;
+    }
+  }
+  return { value: out, changed };
+}
+
+function redactJsonValue(value) {
+  return redactJsonWithStatus(value).value;
+}
+
+function sanitizeFormValue(value) {
+  const text = String(value ?? '');
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return text;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== 'object') return text;
+    const { value: redacted, changed } = redactJsonWithStatus(parsed);
+    return changed ? JSON.stringify(redacted) : text;
+  } catch {
+    return text;
+  }
+}
+
+function addFormEntry(target, key, rawValue) {
+  const value = isSecretPostKey(key) ? '<redacted>' : sanitizeFormValue(rawValue);
+  if (Object.hasOwn(target, key)) {
+    if (Array.isArray(target[key])) target[key].push(value);
+    else target[key] = [target[key], value];
+  } else if (key === '__proto__') {
+    Object.defineProperty(target, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  } else {
+    target[key] = value;
+  }
+}
+
+function parsePostData(rawText, { contentType, urls = [], harParams } = {}) {
+  const hasRawText = typeof rawText === 'string' && rawText.length > 0;
+  const hasHarParams = Array.isArray(harParams) && harParams.length > 0;
+  if (!hasRawText && !hasHarParams) {
+    return { value: null, truncated: false };
+  }
+
+  if (urls.some(isAuthHost)) {
+    return { value: '<redacted>', truncated: false };
+  }
+
+  if (hasRawText && rawText.length > MAX_POST_DATA_CHARS) {
+    return {
+      value: { truncated: true, length: rawText.length },
+      truncated: true
+    };
+  }
+
+  const mime = String(contentType ?? '').split(';')[0].trim().toLowerCase();
+  if (mime === 'multipart/form-data') {
+    return { value: '<redacted:multipart>', truncated: false };
+  }
+
+  if (hasRawText) {
+    const trimmed = rawText.trim();
+    if (isJsonContentType(mime) || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        return { value: redactJsonValue(JSON.parse(rawText)), truncated: false };
+      } catch {
+        // Fall through to form/plain-text handling when JSON parsing fails.
+      }
+    }
+
+    if (mime === 'application/x-www-form-urlencoded' || (!mime && /^[^=\s]+=/.test(rawText) && !rawText.includes('\n'))) {
+      const form = {};
+      for (const [key, val] of new URLSearchParams(rawText).entries()) {
+        addFormEntry(form, key, val);
+      }
+      return { value: form, truncated: false };
+    }
+
+    const redactedText = rawText.replace(
+      /(^|[?&\s,;])([A-Za-z0-9_.-]+)=([^&\r\n]*)/g,
+      (match, prefix, key) => (isSecretPostKey(key) ? `${prefix}${key}=<redacted>` : match)
+    );
+    return { value: redactedText, truncated: false };
+  }
+
+  const form = {};
+  for (const param of harParams) {
+    if (param?.name === undefined || param?.name === null) continue;
+    addFormEntry(form, String(param.name), param.value ?? '');
+  }
+  return { value: form, truncated: false };
+}
+
 function summarizeEndpoints(entries) {
   return [
     ...new Set(entries.map((entry) => {
@@ -304,7 +514,8 @@ function redactUrl(value) {
     const url = new URL(value);
     url.searchParams.delete('_t');
     for (const key of [...url.searchParams.keys()]) {
-      if (SECRET_QUERY_KEYS.has(key.toLowerCase())) {
+      const lower = key.toLowerCase();
+      if (SECRET_QUERY_KEYS.has(lower) || SECRET_KEY_PATTERN.test(lower)) {
         url.searchParams.set(key, '<redacted>');
       }
     }

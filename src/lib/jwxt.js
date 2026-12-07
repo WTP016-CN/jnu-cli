@@ -227,8 +227,8 @@ const JWXT_APPS = ['cjcx', 'wdkb'];
  * the app session. Replaying this captured call keeps HTTP queries equivalent
  * to opening the same app in the browser; it never changes account data.
  */
-export async function ensureJwxtRole(client) {
-  for (const app of JWXT_APPS) {
+export async function ensureJwxtRole(client, apps = JWXT_APPS) {
+  for (const app of apps) {
     await client.postForm(
       `/jwapp/sys/funauthapp/api/changeAppRole/${app}/${STUDENT_ROLE_ID}.do`,
       { selectedRoleId: STUDENT_ROLE_ID },
@@ -240,14 +240,32 @@ export async function ensureJwxtRole(client) {
 /**
  * Run `fn(client)` and persist refreshed cookies afterwards, even on failure.
  */
-export async function withClient(fn) {
+export async function withClient(fn, { apps } = {}) {
   const client = await createClient();
   try {
-    if (process.env.JNU_BACKEND !== 'mock') await ensureJwxtRole(client);
+    if (process.env.JNU_BACKEND !== 'mock' && client.hasSession()) {
+      await ensureJwxtRole(client, apps);
+    }
     return await fn(client);
   } finally {
     await client.persist().catch(() => {});
   }
+}
+
+export async function resolveStudentId(client) {
+  if (client._studentId) return client._studentId;
+  if (!client.hasSession()) {
+    throw loginRequired('No saved JNU session was found.');
+  }
+  const status = await client.loginStatus();
+  if (!status?.loggedIn) {
+    throw loginRequired('JWXT session is not active.');
+  }
+  if (!status?.userId) {
+    throw upstreamChanged('userDesktopInfo.json did not return userId.');
+  }
+  client._studentId = String(status.userId);
+  return client._studentId;
 }
 
 export function buildUrl(path, query = {}) {

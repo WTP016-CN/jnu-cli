@@ -6,11 +6,11 @@ import { withClient } from './lib/jwxt.js';
 import * as auth from './modules/auth.js';
 import * as catalog from './modules/catalog.js';
 import * as cet from './modules/cet.js';
-import * as classroom from './modules/classroom.js';
 import * as completion from './modules/completion.js';
 import * as course from './modules/course.js';
 import * as dev from './modules/dev.js';
 import { doctor } from './modules/doctor.js';
+import * as evaluation from './modules/eval.js';
 import * as exam from './modules/exam.js';
 import * as fee from './modules/fee.js';
 import * as grade from './modules/grade.js';
@@ -111,7 +111,7 @@ const COMMANDS = {
   'exam weeks': {
     summary: 'List exam weeks configured for a term.',
     options: { term: { type: 'string' }, json: { type: 'boolean' } },
-    run: ({ options }) => withClient((client) => exam.listExamWeeks(client, options))
+    run: ({ options }) => withClient((client) => exam.listExamWeeks(client, options), { apps: ['studentWdksapApp'] })
   },
   'exam list': {
     summary: 'List scheduled exams for a term (filterable by --type or --week-id).',
@@ -122,33 +122,17 @@ const COMMANDS = {
       raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
-    run: ({ options }) => withClient((client) => exam.listExams(client, options))
+    run: ({ options }) => withClient((client) => exam.listExams(client, options), { apps: ['studentWdksapApp'] })
   },
-  'classroom campuses': {
-    summary: 'List JNU campuses with their JWXT IDs and codes (石牌/番禺/珠海/深圳).',
-    options: { json: { type: 'boolean' } },
-    run: () => withClient((client) => classroom.listCampuses(client))
-  },
-  'classroom buildings': {
-    summary: 'List teaching buildings (optionally filtered by --campus).',
+  'exam deferred': {
+    summary: 'List deferred-exam applications (缓考申请记录) and application window config.',
     options: {
-      campus: { type: 'string' },
-      json: { type: 'boolean' }
-    },
-    run: ({ options }) => withClient((client) => classroom.listBuildings(client, options))
-  },
-  'classroom empty': {
-    summary: 'Query empty (or all with --all) classrooms in a teaching building on a date and section range.',
-    options: {
-      campus: { type: 'string' },
-      building: { type: 'string' },
-      date: { type: 'date' },
-      sections: { type: 'string' },
-      all: { type: 'boolean' },
+      term: { type: 'string' },
+      limit: { type: 'integer', min: 1, max: 100 },
       raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
-    run: ({ options }) => withClient((client) => classroom.queryClassrooms(client, options))
+    run: ({ options }) => withClient((client) => exam.listDeferredExams(client, options), { apps: ['hksq'] })
   },
   'cet list': {
     summary: 'List CET-4 / CET-6 exam score records.',
@@ -173,9 +157,10 @@ const COMMANDS = {
     summary: 'Show graduation credit completion rate and per-category credit breakdown.',
     options: {
       cultureType: { type: 'string' },
+      raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
-    run: ({ options }) => withClient((client) => completion.completionSummary(client, options))
+    run: ({ options }) => withClient((client) => completion.completionSummary(client, options), { apps: ['xywccx'] })
   },
   'completion courses': {
     summary: 'List courses under the graduation completion audit (filterable by --category or --search).',
@@ -187,17 +172,32 @@ const COMMANDS = {
       raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
-    run: ({ options }) => withClient((client) => completion.completionCourses(client, options))
+    run: ({ options }) => withClient((client) => completion.completionCourses(client, options), { apps: [] })
   },
   'program view': {
     summary: 'View personal training program (个人培养方案) basic info, credit requirements, and course tables.',
     options: {
+      programId: { type: 'string' },
       category: { type: 'string' },
       search: { type: 'string' },
       raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
-    run: ({ options }) => withClient((client) => program.viewProgram(client, options))
+    run: ({ options }) => withClient((client) => program.viewProgram(client, options), { apps: [] })
+  },
+  'program search': {
+    summary: 'Search university-wide training programs (全校方案查询).',
+    options: {
+      name: { type: 'string' },
+      grade: { type: 'string' },
+      college: { type: 'string' },
+      major: { type: 'string' },
+      page: { type: 'integer', min: 1, max: 1000 },
+      limit: { type: 'integer', min: 1, max: 100 },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => withClient((client) => program.searchPrograms(client, options), { apps: ['qxfacx'] })
   },
   'catalog search': {
     summary: 'Search university-wide course offerings (全校开课课程) for a term.',
@@ -213,7 +213,7 @@ const COMMANDS = {
       raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
-    run: ({ options }) => withClient((client) => catalog.searchCatalog(client, options))
+    run: ({ options }) => withClient((client) => catalog.searchCatalog(client, options), { apps: ['kcbcx'] })
   },
   'profile view': {
     summary: 'View student academic record (我的学籍) and academic warning (学业预警) counts.',
@@ -221,7 +221,25 @@ const COMMANDS = {
       raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
-    run: ({ options }) => withClient((client) => profile.viewProfile(client, options))
+    run: ({ options }) => withClient((client) => profile.viewProfile(client, options), { apps: ['xjxxbg'] })
+  },
+  'eval status': {
+    summary: 'Check student teaching evaluation completion status (网上评教完成情况).',
+    options: {
+      term: { type: 'string' },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => withClient((client) => evaluation.evalStatus(client, options), { apps: ['wspjyyapp'] })
+  },
+  'eval list': {
+    summary: 'List pending teaching evaluation questionnaires (待评教学问卷).',
+    options: {
+      term: { type: 'string' },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => withClient((client) => evaluation.listEvaluations(client, options), { apps: ['wspjyyapp'] })
   },
   'library search': {
     summary: 'Search JNU Library OPAC catalog (title, author, call number, campus holdings) without login.',
