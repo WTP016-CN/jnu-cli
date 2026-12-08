@@ -6,6 +6,14 @@ import { Writable } from 'node:stream';
 import test from 'node:test';
 
 import {
+  ICAS_LOGIN_URL,
+  exchangeCasTicket,
+  hasCasSession,
+  hasHostSession,
+  resolveEntryUrl
+} from '../src/lib/cas.js';
+import { CookieJar } from '../src/lib/cookies.js';
+import {
   JWXT_LOGIN_URL,
   JWXT_STATUS_PATH,
   JWXT_USER_INFO_PATH,
@@ -15,6 +23,7 @@ import {
 import { saveState } from '../src/lib/state.js';
 import { CAS_ENTRY_URL } from '../src/modules/auth.js';
 import { doctor } from '../src/modules/doctor.js';
+import { SILAB_LOGIN_URL, SILAB_URL } from '../src/modules/silab.js';
 import { run } from '../src/main.js';
 
 const HOME = mkdtempSync(join(tmpdir(), 'jnu-cli-auth-'));
@@ -32,10 +41,151 @@ test.after(() => {
   rmSync(HOME, { recursive: true, force: true });
 });
 
-test('JNU auth entry uses the verified JWXT login URL', () => {
-  assert.equal(CAS_ENTRY_URL, 'https://jw.jnu.edu.cn/new/index.html');
-  assert.equal(JWXT_LOGIN_URL, CAS_ENTRY_URL);
+test('JNU auth enters at icas.jnu.edu.cn while named services open directly', () => {
+  assert.equal(CAS_ENTRY_URL, 'https://icas.jnu.edu.cn/cas/login');
+  assert.equal(ICAS_LOGIN_URL, CAS_ENTRY_URL);
+  assert.equal(JWXT_LOGIN_URL, 'https://jw.jnu.edu.cn/new/index.html');
+  assert.notEqual(CAS_ENTRY_URL, JWXT_LOGIN_URL);
+  assert.equal(resolveEntryUrl(), CAS_ENTRY_URL);
+  assert.equal(resolveEntryUrl('silab'), 'https://silab.jnu.edu.cn');
+  assert.equal(SILAB_LOGIN_URL, SILAB_URL);
   assert.equal(buildUrl(JWXT_USER_INFO_PATH, { type: '' }).href.startsWith('https://jw.jnu.edu.cn/jsonp/'), true);
+});
+
+test('hasCasSession, hasHostSession, and exchangeCasTicket manage direct-to-ICAS redirects safely', async () => {
+  const casCookie = {
+    name: 'CASTGC',
+    value: 'TGT-mock',
+    domain: 'icas.jnu.edu.cn',
+    path: '/cas',
+    expires: -1
+  };
+  assert.equal(hasCasSession([casCookie]), true);
+  assert.equal(hasHostSession([casCookie], 'jw.jnu.edu.cn'), false);
+  assert.equal(hasHostSession([SESSION_COOKIE], 'jw.jnu.edu.cn'), true);
+  assert.equal(hasHostSession([SESSION_COOKIE], 'cw.jnu.edu.cn', { exactHost: true }), false);
+
+  const jar = new CookieJar([casCookie]);
+  const calls = [];
+  const exchanged = await exchangeCasTicket(jar, JWXT_LOGIN_URL, {
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      if (calls.length === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fnew%2Findex.html' }
+        });
+      }
+      if (calls.length === 2) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://jw.jnu.edu.cn/new/index.html?ticket=ST-mock' }
+        });
+      }
+      if (calls.length === 3) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: 'https://jw.jnu.edu.cn/new/index.html',
+            'set-cookie': 'MOD_AMP_AUTH=mock-jwxt; Path=/; Domain=.jnu.edu.cn'
+          }
+        });
+      }
+      return new Response('<html>jwxt</html>', { status: 200 });
+    }
+  });
+  assert.equal(calls[0], JWXT_LOGIN_URL);
+  assert.equal(exchanged.ok, true);
+  assert.equal(exchanged.host, 'jw.jnu.edu.cn');
+  assert.equal(hasHostSession(jar.cookies, 'jw.jnu.edu.cn'), true);
+
+  const expiredJar = new CookieJar([]);
+  let expiredCalls = 0;
+  const loginNeeded = await exchangeCasTicket(expiredJar, JWXT_LOGIN_URL, {
+    fetchImpl: async () => {
+      expiredCalls += 1;
+      if (expiredCalls === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fnew%2Findex.html' }
+        });
+      }
+      return new Response('<form>ICAS login</form>', { status: 200 });
+    }
+  });
+  assert.deepEqual(loginNeeded, {
+    ok: false,
+    reason: 'cas-login-required',
+    finalUrl: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fnew%2Findex.html'
+  });
+
+  const externalBlocked = await exchangeCasTicket(new CookieJar([casCookie]), JWXT_LOGIN_URL, {
+    fetchImpl: async () => new Response(null, {
+      status: 302,
+      headers: { location: 'https://evil.example.com/steal' }
+    })
+  });
+  assert.equal(externalBlocked.ok, false);
+  assert.equal(externalBlocked.reason, 'disallowed-redirect-host');
+
+  const staticHtmlNoCookie = await exchangeCasTicket(new CookieJar([casCookie, SESSION_COOKIE]), 'https://cw.jnu.edu.cn/fee/PayList.html', {
+    fetchImpl: async () => new Response('<html>PayList</html>', {
+      status: 200,
+      headers: { 'content-type': 'text/html' }
+    })
+  });
+  assert.equal(staticHtmlNoCookie.ok, false);
+  assert.equal(staticHtmlNoCookie.reason, 'no-cas-redirect');
+
+  const auth4Required = await exchangeCasTicket(new CookieJar([casCookie]), 'https://mynet.jnu.edu.cn', {
+    fetchImpl: async (url) => {
+      if (String(url).startsWith('https://mynet.jnu.edu.cn/')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://auth4.jnu.edu.cn/cas_auth/public/casLogin?verifyID=mock' }
+        });
+      }
+      return new Response('<form>auth4</form>', { status: 200, headers: { 'content-type': 'text/html' } });
+    }
+  });
+  assert.equal(auth4Required.ok, false);
+  assert.equal(auth4Required.reason, 'cas-login-required');
+  assert.equal(auth4Required.finalUrl, 'https://auth4.jnu.edu.cn/cas_auth/public/casLogin?verifyID=mock');
+});
+
+test('auth status reports icas-session-saved and exchanges CAS ticket when JWXT cookies are absent', async () => {
+  const casCookie = {
+    name: 'CASTGC',
+    value: 'TGT-mock',
+    domain: 'icas.jnu.edu.cn',
+    path: '/cas',
+    expires: -1
+  };
+  await withIsolatedHome(async () => {
+    await saveState({ cookies: [casCookie], savedAt: '2026-10-26T00:00:00.000Z' });
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.startsWith('https://icas.jnu.edu.cn/')) {
+        return new Response('<form>ICAS login</form>', { status: 200 });
+      }
+      if (target.includes('userDesktopInfo')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login' }
+        });
+      }
+      return new Response(JSON.stringify({ hasLogin: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    };
+    const res = await invoke(['auth', 'status']);
+    assert.equal(res.code, 0);
+    assert.equal(res.body.data.loggedIn, true);
+    assert.equal(res.body.data.reason, 'icas-session-saved');
+    assert.equal(res.body.data.casSession, true);
+    assert.equal(res.body.data.jwxtActive, false);
+  });
 });
 
 test('auth status reads userDesktopInfo and persists refreshed cookies', async () => {

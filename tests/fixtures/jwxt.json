@@ -295,29 +295,6 @@
       }
     }
   },
-  "GET /system-manage/info-delivery?status=1&number=4&deliveryObject=02": {
-    "code": 200,
-    "data": {
-      "education": [
-        {
-          "id": "N1",
-          "title": "关于选派本科生赴海外交流的通知",
-          "deliveryDate": "2026-10-23",
-          "topMark": "0",
-          "newDeliveryMark": "1"
-        }
-      ],
-      "college": [
-        {
-          "id": "N2",
-          "title": "关于程序设计竞赛报名的通知",
-          "deliveryDate": "2026-10-20",
-          "topMark": "1",
-          "newDeliveryMark": "0"
-        }
-      ]
-    }
-  },
   "POST /gradua-degree/graduatemsg/studentsGraduationExamination/studentCourse": {
     "code": 200,
     "data": {
@@ -957,15 +934,458 @@
       ]
     }
   },
-  "PAY GET /client/necessary/list": {
-    "code": 200,
+  "FEE POST /fee/sf/Home/QueryFeeInfo?showPaid=false": {
+    "extdata": true,
+    "total": 1,
+    "pageIndex": 0,
+    "pageSize": 20,
+    "content": null,
+    "type": 0,
     "data": [
       {
-        "feeName": "2026学年住宿费",
-        "amount": 1200,
-        "status": "未交费"
+        "Id": 2000001,
+        "Key": "2026-001-244080",
+        "Year": 2026,
+        "FeeRange": {
+          "Code": "001",
+          "Name": "学年"
+        },
+        "ChargeProject": {
+          "Code": "244080",
+          "Name": "高等学校住宿费"
+        },
+        "Amount": {
+          "Amount": 1800,
+          "Currency": {
+            "Code": "CNY",
+            "Name": "人民币"
+          }
+        },
+        "ShowReceivable": 1800,
+        "Receivable": 1800,
+        "NowReceivable": 1800,
+        "Paid": 0,
+        "ReceivableBalance": 1800,
+        "Reduce": 0,
+        "Delay": 0,
+        "Loan": 0,
+        "Overdue": 0,
+        "IsLocked": false,
+        "Remark": null,
+        "Person": {
+          "Code": "2026000001",
+          "Name": "测试同学",
+          "CodeAndName": "2026000001-测试同学",
+          "DepartmentCode": "0100001",
+          "DepartmentName": "测试学院"
+        }
       }
     ]
+  },
+  "FEE POST /fee/sf/Home/QueryFeeInfo?showPaid=true": {
+    "extdata": true,
+    "total": 2,
+    "pageIndex": 0,
+    "pageSize": 20,
+    "content": null,
+    "type": 0,
+    "data": [
+      {
+        "Id": 2000001,
+        "Key": "2026-001-244080",
+        "Year": 2026,
+        "FeeRange": {
+          "Code": "001",
+          "Name": "学年"
+        },
+        "ChargeProject": {
+          "Code": "244080",
+          "Name": "高等学校住宿费"
+        },
+        "Amount": {
+          "Amount": 1800,
+          "Currency": {
+            "Code": "CNY",
+            "Name": "人民币"
+          }
+        },
+        "ShowReceivable": 1800,
+        "Receivable": 1800,
+        "NowReceivable": 1800,
+        "Paid": 0,
+        "ReceivableBalance": 1800,
+        "Reduce": 0,
+        "Delay": 0,
+        "Loan": 0,
+        "Overdue": 0,
+        "IsLocked": false,
+        "Remark": null,
+        "Person": {
+          "Code": "2026000001",
+          "Name": "测试同学",
+          "CodeAndName": "2026000001-测试同学"
+        }
+      },
+      {
+        "Id": 2000002,
+        "Key": "2026-001-243060",
+        "Year": 2026,
+        "FeeRange": {
+          "Code": "001",
+          "Name": "学年"
+        },
+        "ChargeProject": {
+          "Code": "243060",
+          "Name": "高等学校学费"
+        },
+        "Amount": {
+          "Amount": 6850,
+          "Currency": {
+            "Code": "CNY",
+            "Name": "人民币"
+          }
+        },
+        "ShowReceivable": 6850,
+        "Receivable": 6850,
+        "NowReceivable": 6850,
+        "Paid": 6850,
+        "ReceivableBalance": 0,
+        "Reduce": 0,
+        "Delay": 0,
+        "Loan": 0,
+        "Overdue": 0,
+        "IsLocked": false,
+        "Remark": null,
+        "Person": {
+          "Code": "2026000001",
+          "Name": "测试同学",
+          "CodeAndName": "2026000001-测试同学"
+        }
+      }
+    ]
+  },
+  "FEE POST /fee/sf/Home/QueryPaidRecords": {
+    "extdata": "",
+    "total": 2,
+    "pageIndex": 0,
+    "pageSize": 20,
+    "content": null,
+    "type": 0,
+    "data": [
+      {
+        "rybh": "2026000001",
+        "rymc": "测试同学",
+        "xmbh": "243060",
+        "sfnd": 2026,
+        "xmmc": "高等学校学费",
+        "sfqjbh": "001",
+        "sfqjmc": "学年",
+        "je": 6850,
+        "sffsmc": "微信支付",
+        "pjh": null,
+        "cjsj": "2026-09-01",
+        "yysje": 6850,
+        "ywdh": "202609010000000000000000001",
+        "dzjym": "abc123",
+        "dzpjh": "0099000001",
+        "dzpjpch": "00010001"
+      },
+      {
+        "rybh": "2026000001",
+        "rymc": "测试同学",
+        "xmbh": "12",
+        "sfnd": 2025,
+        "xmmc": "代收医保费",
+        "sfqjbh": "001",
+        "sfqjmc": "学年",
+        "je": 460,
+        "sffsmc": "微信支付",
+        "pjh": null,
+        "cjsj": "2025-09-01",
+        "yysje": 425,
+        "ywdh": null,
+        "dzjym": null,
+        "dzpjh": null,
+        "dzpjpch": null
+      }
+    ]
+  },
+  "FEE POST /fee/sf/home/GetOrderRecord": {
+    "extdata": null,
+    "total": 2,
+    "pageIndex": 0,
+    "pageSize": 20,
+    "content": null,
+    "type": 0,
+    "data": [
+      {
+        "OrderNo": "20260901000000001",
+        "CreateDate": "2026-09-01",
+        "Amount": 7310,
+        "PayAmount": 7310,
+        "ChargeType": {
+          "Code": "00009",
+          "Name": "微信支付"
+        },
+        "OrderStatus": "已支付",
+        "OrderDetailList": [
+          {
+            "ID": 9000001,
+            "Amount": 6850,
+            "PayAmount": 6850,
+            "Project": {
+              "Code": "243060",
+              "Name": "高等学校学费"
+            },
+            "Year": 2026,
+            "FeeRange": {
+              "Code": "001",
+              "Name": "学年"
+            },
+            "IsHaveToCharge": true
+          },
+          {
+            "ID": 9000002,
+            "Amount": 460,
+            "PayAmount": 460,
+            "Project": {
+              "Code": "12",
+              "Name": "代收医保费"
+            },
+            "Year": 2026,
+            "FeeRange": {
+              "Code": "001",
+              "Name": "学年"
+            },
+            "IsHaveToCharge": true
+          }
+        ]
+      },
+      {
+        "OrderNo": "20260820000000002",
+        "CreateDate": "2026-08-20",
+        "Amount": 1800,
+        "PayAmount": 0,
+        "ChargeType": {
+          "Code": "00009",
+          "Name": "微信支付"
+        },
+        "OrderStatus": "未处理",
+        "OrderDetailList": [
+          {
+            "ID": 9000003,
+            "Amount": 1800,
+            "PayAmount": 0,
+            "Project": {
+              "Code": "244080",
+              "Name": "高等学校住宿费"
+            },
+            "Year": 2026,
+            "FeeRange": {
+              "Code": "001",
+              "Name": "学年"
+            },
+            "IsHaveToCharge": true
+          }
+        ]
+      }
+    ]
+  },
+  "PORTAL GET /tz/list.psp": "<ul class=\"news_list\"><li><span class=\"dept\">[本科生院]</span><a href=\"/2026/1023/c123a10001/page.htm\" title=\"关于选派本科生赴海外交流的通知\">关于选派本科生赴海外交流的通知</a><span class=\"news_meta\">2026-10-23</span></li><li><span class=\"dept\">[实验室与设备管理处]</span><a href=\"/2026/1020/c123a10002/page.htm\" title=\"关于开展实验室安全应急演练的通知\">关于开展实验室安全应急演练的通知</a><span class=\"news_meta\">2026-10-20</span></li></ul>",
+  "PORTAL GET /2017sjgdwzbhz/list.psp": "<ul class=\"duty_list\"><li><a href=\"/2017sjgdwzbhz/detail/2026-summer\" title=\"关于2026年暑期总值班及各单位值班安排的通知\">关于2026年暑期总值班及各单位值班安排的通知</a><span>2026-07-10</span></li><li><a href=\"/2017sjgdwzbhz/detail/2026-spring\" title=\"关于2026年寒假各单位值班安排的通知\">关于2026年寒假各单位值班安排的通知</a><span>2026-01-15</span></li></ul>",
+  "PORTAL GET /2017sjgdwzbhz/detail/2026-summer": "<table><thead><tr><th>机构/单位</th><th>值班日期</th><th>值班教师</th><th>联络电话</th><th>值班地点</th><th>备注</th></tr></thead><tbody><tr><td rowspan=\"2\">本科生院</td><td>2026-07-13 至 2026-07-19</td><td>陈老师</td><td>020-85220001</td><td>石牌校区行政楼301</td><td>教务运行</td></tr><tr><td>2026-07-20 至 2026-07-26</td><td>周老师</td><td>020-85220002</td><td>番禺校区行政楼108</td><td>学籍支持</td></tr><tr><td>信息科学技术学院</td><td>2026-07-13 至 2026-07-26</td><td>吴老师</td><td>020-85220003</td><td>番禺校区教学楼N201</td><td>学院值班</td></tr></tbody></table>",
+  "JWXK GET /rounds": {
+    "data": [
+      {
+        "roundId": "JWXK-2026-1-01",
+        "roundName": "2026-2027学年第一学期正选",
+        "term": "2026-1",
+        "startTime": "2026-09-01 09:00",
+        "endTime": "2026-09-05 17:00",
+        "active": true,
+        "selectable": true
+      }
+    ]
+  },
+  "JWXK GET /selected": {
+    "data": [
+      {
+        "courseCode": "DCS201",
+        "courseName": "数据结构与算法",
+        "classNo": "01",
+        "teacher": "张老师",
+        "credits": 3,
+        "schedule": "周一 1-2节",
+        "campus": "番禺校区",
+        "category": "专业必修",
+        "capacity": 80,
+        "enrolled": 76,
+        "selected": true
+      }
+    ]
+  },
+  "JWXK GET /courses": {
+    "data": [
+      {
+        "courseCode": "DCS201",
+        "courseName": "数据结构与算法",
+        "classNo": "01",
+        "teacher": "张老师",
+        "credits": 3,
+        "schedule": "周一 1-2节",
+        "campus": "番禺校区",
+        "category": "专业必修",
+        "capacity": 80,
+        "enrolled": 76,
+        "selected": true
+      },
+      {
+        "courseCode": "GEN305",
+        "courseName": "人工智能通识课",
+        "classNo": "02",
+        "teacher": "王老师",
+        "credits": 2,
+        "schedule": "周三 5-6节",
+        "campus": "石牌校区",
+        "category": "通识选修",
+        "capacity": 120,
+        "enrolled": 95,
+        "selected": false
+      }
+    ]
+  },
+  "EHALL GET /student/services": {
+    "services": [
+      {
+        "serviceId": "EH-001",
+        "name": "在校生在读证明申请",
+        "category": "学籍证明",
+        "department": "本科生院",
+        "url": "https://ehall.jnu.edu.cn/app/enrol-cert",
+        "description": "自助申请并下载中文/英文在读证明",
+        "studentVisible": true
+      },
+      {
+        "serviceId": "EH-002",
+        "name": "校园卡挂失与解挂",
+        "category": "生活服务",
+        "department": "网络与教育技术中心",
+        "url": "https://ehall.jnu.edu.cn/app/card-loss",
+        "description": "学生校园一卡通自助挂失",
+        "studentVisible": true
+      },
+      {
+        "serviceId": "EH-999",
+        "name": "教职工财务报销",
+        "category": "财务管理",
+        "department": "财务处",
+        "url": "https://ehall.jnu.edu.cn/app/staff-reimburse",
+        "studentVisible": false
+      }
+    ]
+  },
+  "MYNET GET /app/customer/servicerecord/list": {
+    "msg": "success",
+    "userFlag": "s",
+    "code": 0,
+    "isSubidies": false,
+    "isSubidies2": false,
+    "page": {
+      "totalCount": 2,
+      "pageSize": 30,
+      "totalPage": 1,
+      "currPage": 1,
+      "list": [
+        {
+          "id": 100001,
+          "accountKey": "2026000001-1",
+          "jnuid": "2026000001",
+          "loginAccount": "2026000001",
+          "serviceAccount": "2026000001",
+          "networkTypeId": 130,
+          "controllerWay": 1,
+          "fromDate": "2026-09-01 00:00:00",
+          "toDate": "2027-01-01 00:00:00",
+          "memo": null,
+          "campus": "番禺校区",
+          "building": "番禺校区学生宿舍T1",
+          "roomNo": "101房1床",
+          "serviceType": "internet",
+          "networkTypeName": "网络接入服务(双终端)",
+          "username": "测试同学",
+          "userPermission": "C",
+          "serviceTime": null,
+          "serviceMoney": 0,
+          "mynetHasPrivileges": true,
+          "mynetHasRenewPrivileges": true
+        },
+        {
+          "id": 100002,
+          "accountKey": "1",
+          "jnuid": "2026000001",
+          "loginAccount": "demo@stu2026.jnu.edu.cn",
+          "serviceAccount": "2026000001",
+          "networkTypeId": null,
+          "fromDate": "2026-08-01 00:00:00",
+          "toDate": "2076-08-01 00:00:00",
+          "campus": "番禺校区",
+          "officeName": "测试学院",
+          "building": "T1",
+          "roomNo": "101",
+          "serviceType": "extmail",
+          "networkTypeName": "学子邮",
+          "username": "测试同学",
+          "mynetHasPrivileges": false,
+          "mynetHasRenewPrivileges": false
+        }
+      ]
+    }
+  },
+  "MYNET GET /app/customer/networktype/info/130": {
+    "msg": "success",
+    "code": 0,
+    "networkType": {
+      "id": 130,
+      "campus": "番禺校区",
+      "serviceType": "学生网络",
+      "serviceName": "网络接入服务(双终端)",
+      "serviceMoney": 30,
+      "openMoney": 0,
+      "isDiscounts": "是",
+      "discountsWay": "forYear",
+      "controllerWay": "认证",
+      "isMulti": "是",
+      "yearFee": 300
+    }
+  },
+  "MYNET POST /app/customer/servicerecord/renew": {
+    "msg": "success",
+    "code": 0,
+    "serviceRecord": {
+      "id": 100001,
+      "accountKey": "2026000001-1",
+      "jnuid": "2026000001",
+      "loginAccount": "2026000001",
+      "serviceAccount": "2026000001",
+      "networkTypeId": 130,
+      "fromDate": "2026-09-01 00:00:00",
+      "toDate": "2027-01-01 00:00:00",
+      "memo": "30.0元(1个月)",
+      "campus": "番禺校区",
+      "building": "番禺校区学生宿舍T1",
+      "roomNo": "101房1床",
+      "serviceType": "internet",
+      "networkTypeName": "网络接入服务(双终端)",
+      "username": "测试同学",
+      "serviceTime": 1,
+      "serviceMoney": 30,
+      "mynetHasPrivileges": true,
+      "mynetHasRenewPrivileges": true
+    }
+  },
+  "MYNET POST /app/customer/servicerecord/renewSaveOrder": {
+    "msg": "https://pay.jnu.edu.cn/static/checkout-counter/pay?pt_seq_id=MOCK-90000001",
+    "code": 0
   },
   "LMS GET /course/index.php": "<a href=\"https://lms.jnu.edu.cn/course/index.php?categoryid=56\">本科生课程</a><a href=\"https://lms.jnu.edu.cn/course/index.php?categoryid=57\">研究生课程</a>",
   "LMS GET /course/search.php?search=Python": "<div class=\"coursebox\" data-courseid=\"1005033\"><div class=\"coursename\"><a href=\"https://lms.jnu.edu.cn/course/view.php?id=1005033\">Python程序设计</a></div></div>",

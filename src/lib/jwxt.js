@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import { exchangeCasTicket, hasCasSession, hasHostSession } from './cas.js';
 import { CookieJar, readSetCookies } from './cookies.js';
 import { CliError, loginRequired, upstreamChanged } from './errors.js';
 import { notCaptured } from './not-captured.js';
@@ -28,6 +29,15 @@ export class JwxtClient {
 
   hasSession() {
     return this.jar.cookies.some((cookie) => /jnu\.edu\.cn$/i.test(cookie.domain.replace(/^\./, '')));
+  }
+
+  hasHostCookies(target) {
+    const host = String(target).includes('://') ? new URL(target).hostname : String(target);
+    return hasHostSession(this.jar.cookies, host);
+  }
+
+  hasJwxtSession() {
+    return this.hasHostCookies('jw.jnu.edu.cn');
   }
 
   async loginStatus() {
@@ -244,6 +254,9 @@ export async function withClient(fn, { apps } = {}) {
   const client = await createClient();
   try {
     if (process.env.JNU_BACKEND !== 'mock' && client.hasSession()) {
+      if (!client.hasJwxtSession() && hasCasSession(client.jar.cookies)) {
+        await exchangeCasTicket(client.jar, JWXT_LOGIN_URL, { fetchImpl: client.fetchImpl });
+      }
       await ensureJwxtRole(client, apps);
     }
     return await fn(client);

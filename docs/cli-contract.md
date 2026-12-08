@@ -41,9 +41,9 @@ The command table distinguishes five availability states:
 
 - **Available**: `doctor`, `auth login`, `auth refresh`, `auth status`, `auth logout`, `silab login`, `silab status`, `dev capture`, and `dev import-har`.
 - **Verified adapted**: `term current`, `course list`, `course today`, `course export-ics`, `grade list`, `exam weeks`, and `exam list`.
-- **Adapted from captured JNU traffic (awaiting real-mode verification)**: `profile view`, `catalog search`, `program view`, `program search`, `completion summary`, `exam deferred`, `eval status`, and `eval list`.
-- **Capture required**: `grade credits`, `completion courses`, `notice`, `library search`, `library holdings`, and `fee unpaid` remain implemented, but real requests fail closed with `UPSTREAM_NOT_CAPTURED` until their JNU endpoints have been verified through captured traffic.
-- **Removed**: `cet`, `classroom`, `gym`, `lms`, `usc services`, and `usc tasks` have no corresponding JNU system and are not registered in `COMMANDS`. `fee unpaid` is a `fee.jnu.edu.cn` command and remains in the capture-required group.
+- **Adapted from captured JNU traffic (awaiting real-mode verification)**: `profile view`, `catalog search`, `program view`, `program search`, `completion summary`, `exam deferred`, `eval status`, `eval list`, `fee unpaid`, `fee paid`, `fee orders`, `mynet status`, `mynet pay --quote`, and `mynet pay` (order submission via `renewSaveOrder` -> `pay.jnu.edu.cn` QR).
+- **Capture required**: `grade credits`, `completion courses`, `notice list`, `duty list`, `duty view`, `jwxk rounds`, `jwxk selected`, `jwxk courses` (read-only), `ehall services`, `library search`, and `library holdings` remain implemented, but real requests fail closed with `UPSTREAM_NOT_CAPTURED` until their JNU endpoints have been verified through captured traffic.
+- **Removed**: `cet`, `classroom`, `gym`, `lms`, `usc services`, and `usc tasks` have no corresponding JNU system and are not registered in `COMMANDS`. `fee unpaid`, `fee paid`, and `fee orders` belong to `cw.jnu.edu.cn/fee/...`.
 
 `UPSTREAM_NOT_CAPTURED` is a hard stop. Do not guess endpoints, parameters, or
 response shapes, and do not bypass JNU unified authentication, WebVPN,
@@ -58,8 +58,7 @@ verification challenges, rate limits, or campus-network access controls.
 
 ## Authentication
 
-`auth login` opens `https://jw.jnu.edu.cn/new/index.html`, which redirects to the
-JNU ICAS/auth4 unified login. The CLI never fills or stores credentials.
+`auth login` and `auth refresh` open `https://icas.jnu.edu.cn/cas/login` by default; when `--service <name>` is passed (or during `silab login` / `dev capture --service <name>`), the browser navigates directly to that service's target URL so the site itself redirects to `icas.jnu.edu.cn` when needed (never manually wrapping `icas.jnu.edu.cn` `?service=` links). The CLI never fills or stores credentials.
 
 `auth status` uses only these verified endpoints:
 

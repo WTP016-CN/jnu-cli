@@ -3,11 +3,13 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { launchProfile } from '../lib/browser.js';
+import { isJnuHost, resolveServiceTarget } from '../lib/cas.js';
 import { CliError, invalidArgument } from '../lib/errors.js';
 
 const DEFAULT_START_URL = 'https://jw.jnu.edu.cn';
 const MAX_ENTRIES = 400;
 const MAX_BODY_CHARS = 2_000_000;
+const MAX_HTML_CHARS = 500_000;
 const MAX_POST_DATA_CHARS = 100_000;
 const AUTH_HOST_PATTERN = /^(?:icas|auth\d*|cas)\.jnu\.edu\.cn$/i;
 const SECRET_QUERY_KEYS = new Set([
@@ -52,15 +54,22 @@ const SECRET_POST_KEYS = new Set([
 const SECRET_KEY_PATTERN = /pass(?:word|wd)?|pwd|secret|token|ticket|cookie|authorization|credential|csrf|castgc|session/i;
 
 /**
- * Open the JNU JWXT site in a persistent browser profile and record JSON
- * responses made through XHR/fetch. The resulting file is sensitive.
+ * Open a JNU site (or ICAS service redirect) in a persistent browser profile
+ * and record JSON XHR/fetch responses (and optionally non-auth JNU HTML pages).
+ * The resulting file is sensitive.
  */
-export async function capture({ url, browser } = {}) {
-  const startUrl = normalizeStartUrl(url ?? DEFAULT_START_URL);
+export async function capture({ url, service, browser, includeHtml = false } = {}) {
+  if (url && service) {
+    throw invalidArgument('Pass either --url or --service, not both.');
+  }
+  const startUrl = service
+    ? resolveServiceTarget(service)
+    : normalizeStartUrl(url ?? DEFAULT_START_URL);
   if (isMockMode()) {
     return {
       backend: 'mock',
       startUrl,
+      includeHtml: Boolean(includeHtml),
       file: null,
       count: 0,
       endpoints: [],
@@ -84,7 +93,7 @@ export async function capture({ url, browser } = {}) {
       droppedCount += 1;
       return;
     }
-    const task = recordResponse(response)
+    const task = recordResponse(response, { includeHtml })
       .then((entry) => {
         if (!entry) return;
         if (entries.length >= MAX_ENTRIES) {
@@ -106,8 +115,11 @@ export async function capture({ url, browser } = {}) {
   });
   context.on('response', onResponse);
 
+  const scopeDesc = includeHtml
+    ? 'JSON XHR/fetch traffic and *.jnu.edu.cn HTML documents'
+    : 'JSON XHR/fetch traffic';
   process.stderr.write(
-    `Capturing JSON XHR/fetch traffic from ${startUrl}. ` +
+    `Capturing ${scopeDesc} from ${startUrl}. ` +
     'Navigate to the pages you need, then close the browser window to finish.\n'
   );
   try {
@@ -139,6 +151,8 @@ export async function capture({ url, browser } = {}) {
 
   return {
     file,
+    startUrl: redactUrl(startUrl),
+    includeHtml: Boolean(includeHtml),
     count: entries.length,
     droppedCount,
     endpoints: summarizeEndpoints(entries),
@@ -150,10 +164,10 @@ export async function capture({ url, browser } = {}) {
 }
 
 /**
- * Convert JSON XHR/fetch responses from a browser HAR into the same capture
- * shape produced by `dev capture`.
+ * Convert JSON XHR/fetch responses (and optionally *.jnu.edu.cn HTML documents)
+ * from a browser HAR into the same capture shape produced by `dev capture`.
  */
-export async function importHar({ file, out } = {}) {
+export async function importHar({ file, out, includeHtml = false } = {}) {
   const inputFile = String(file ?? '').trim();
   if (!inputFile) {
     throw invalidArgument('Missing --file <path> for `jnu-cli dev import-har`.');
@@ -176,7 +190,7 @@ export async function importHar({ file, out } = {}) {
   }
 
   const entries = rawEntries
-    .map(entryFromHar)
+    .map((entry) => entryFromHar(entry, { includeHtml }))
     .filter(Boolean)
     .sort((left, right) => left.at.localeCompare(right.at));
   const outputFile = out ? resolve(String(out)) : capturePath();
@@ -203,6 +217,7 @@ export async function importHar({ file, out } = {}) {
   return {
     file: outputFile,
     input: resolvedInput,
+    includeHtml: Boolean(includeHtml),
     count: entries.length,
     skippedCount: rawEntries.length - entries.length,
     endpoints: summarizeEndpoints(entries),
@@ -212,22 +227,38 @@ export async function importHar({ file, out } = {}) {
   };
 }
 
-export async function recordResponse(response) {
+export async function recordResponse(response, { includeHtml = false } = {}) {
   const request = response.request();
   const resourceType = request.resourceType();
-  if (!['xhr', 'fetch'].includes(resourceType)) return null;
-
-  const contentType = response.headers()['content-type'] ?? '';
-  if (!isJsonContentType(contentType)) return null;
-
-  let text;
-  try {
-    text = await response.text();
-  } catch {
+  const responseHeaders = response.headers() ?? {};
+  const contentType = objectHeaderValue(responseHeaders, 'content-type') ?? '';
+  const url = response.url();
+  const status = response.status();
+  const isRedirect = isCapturableRedirect({ url, status, resourceType, includeHtml });
+  if (!isRedirect && !shouldInspectBody({ url, status, resourceType, contentType, includeHtml })) {
     return null;
   }
-  const parsed = parseJsonText(text);
-  if (!parsed.ok) return null;
+
+  let bodyValue = null;
+  let bodyTruncated = false;
+  let bodyUnavailable = false;
+  let redirectLocation;
+  if (isRedirect) {
+    redirectLocation = resolveRedactedLocation(objectHeaderValue(responseHeaders, 'location'), url);
+  } else {
+    let text;
+    try {
+      text = await response.text();
+    } catch {
+      bodyUnavailable = true;
+    }
+    if (!bodyUnavailable) {
+      const parsed = parseCapturedBody({ url, status, resourceType, contentType, text, includeHtml });
+      if (!parsed.ok) return null;
+      bodyValue = parsed.value;
+      bodyTruncated = parsed.truncated;
+    }
+  }
 
   const requestHeaders = typeof request.headers === 'function' ? (request.headers() ?? {}) : {};
   const referer = objectHeaderValue(requestHeaders, 'referer');
@@ -240,7 +271,7 @@ export async function recordResponse(response) {
   }
   const requestUrls = [
     typeof request.url === 'function' ? request.url() : null,
-    response.url()
+    url
   ].filter(Boolean);
   const postData = parsePostData(rawPostData, {
     contentType: requestContentType,
@@ -250,8 +281,8 @@ export async function recordResponse(response) {
   return {
     at: new Date().toISOString(),
     method: request.method().toUpperCase(),
-    url: redactUrl(response.url()),
-    status: response.status(),
+    url: redactUrl(url),
+    status,
     resourceType,
     contentType,
     menuid: objectHeaderValue(requestHeaders, 'menuid'),
@@ -259,33 +290,63 @@ export async function recordResponse(response) {
     requestContentType,
     postData: postData.value,
     postDataTruncated: postData.truncated,
-    body: parsed.value,
-    bodyTruncated: parsed.truncated
+    ...(isRedirect ? { redirectLocation } : {}),
+    body: bodyValue,
+    bodyTruncated,
+    ...(bodyUnavailable ? { bodyUnavailable: true } : {})
   };
 }
 
-function entryFromHar(entry) {
+function entryFromHar(entry, { includeHtml = false } = {}) {
   const request = entry?.request;
   const response = entry?.response;
   if (!request?.url || !response) return null;
 
-  const resourceType = String(entry._resourceType ?? entry.resourceType ?? '').toLowerCase();
-  if (resourceType && !['xhr', 'fetch'].includes(resourceType)) return null;
-
+  const resourceType = String(entry._resourceType ?? entry.resourceType ?? '').toLowerCase() || 'xhr';
+  const status = Number(response.status ?? 0);
   const contentType =
     headerValue(response.headers, 'content-type') ??
     response.content?.mimeType ??
     '';
-  if (!isJsonContentType(contentType)) return null;
-
-  let text = response.content?.text;
-  if (typeof text !== 'string') return null;
-  if (String(response.content?.encoding ?? '').toLowerCase() === 'base64') {
-    text = Buffer.from(text, 'base64').toString('utf8');
+  const isRedirect = isCapturableRedirect({ url: request.url, status, resourceType, includeHtml });
+  if (!isRedirect && !shouldInspectBody({ url: request.url, status, resourceType, contentType, includeHtml })) {
+    return null;
   }
 
-  const parsed = parseJsonText(text);
-  if (!parsed.ok) return null;
+  let bodyValue = null;
+  let bodyTruncated = false;
+  let bodyUnavailable = false;
+  let redirectLocation;
+  if (isRedirect) {
+    const rawLocation = headerValue(response.headers, 'location')
+      ?? (response.redirectURL ? String(response.redirectURL) : null);
+    redirectLocation = resolveRedactedLocation(rawLocation, request.url);
+  } else {
+    let text = response.content?.text;
+    if (typeof text !== 'string') {
+      if (includeHtml && ['xhr', 'fetch'].includes(resourceType)) {
+        bodyUnavailable = true;
+      } else {
+        return null;
+      }
+    } else {
+      if (String(response.content?.encoding ?? '').toLowerCase() === 'base64') {
+        text = Buffer.from(text, 'base64').toString('utf8');
+      }
+
+      const parsed = parseCapturedBody({
+        url: request.url,
+        status,
+        resourceType,
+        contentType,
+        text,
+        includeHtml
+      });
+      if (!parsed.ok) return null;
+      bodyValue = parsed.value;
+      bodyTruncated = parsed.truncated;
+    }
+  }
 
   const referer = headerValue(request.headers, 'referer');
   const requestContentType =
@@ -303,17 +364,98 @@ function entryFromHar(entry) {
     at: Number.isNaN(startedAt) ? new Date().toISOString() : new Date(startedAt).toISOString(),
     method: String(request.method ?? 'GET').toUpperCase(),
     url: redactUrl(request.url),
-    status: Number(response.status ?? 0),
-    resourceType: resourceType || 'xhr',
+    status,
+    resourceType,
     contentType,
     menuid: headerValue(request.headers, 'menuid'),
     referer: referer ? redactUrl(referer) : null,
     requestContentType,
     postData: postData.value,
     postDataTruncated: postData.truncated,
-    body: parsed.value,
-    bodyTruncated: parsed.truncated
+    ...(isRedirect ? { redirectLocation } : {}),
+    body: bodyValue,
+    bodyTruncated,
+    ...(bodyUnavailable ? { bodyUnavailable: true } : {})
   };
+}
+
+function isCapturableRedirect({ url, status, resourceType, includeHtml }) {
+  if (!includeHtml) return false;
+  if (status < 300 || status >= 400) return false;
+  if (!['document', 'xhr', 'fetch'].includes(resourceType)) return false;
+  const host = safeHostname(url);
+  return Boolean(host && isJnuHost(host) && !AUTH_HOST_PATTERN.test(host));
+}
+
+function resolveRedactedLocation(location, baseUrl) {
+  if (!location || String(location).trim() === '') return null;
+  try {
+    return redactUrl(new URL(String(location), baseUrl).href);
+  } catch {
+    return redactUrl(String(location));
+  }
+}
+
+function shouldInspectBody({ url, status, resourceType, contentType, includeHtml }) {
+  if (['xhr', 'fetch'].includes(resourceType) && isJsonContentType(contentType)) {
+    return true;
+  }
+  if (!includeHtml) return false;
+  if (!['document', 'xhr', 'fetch'].includes(resourceType)) return false;
+  if (status < 200 || status >= 300) return false;
+  const host = safeHostname(url);
+  if (!host || !isJnuHost(host) || AUTH_HOST_PATTERN.test(host)) return false;
+  if (isHtmlContentType(contentType)) return true;
+  return ['xhr', 'fetch'].includes(resourceType) && (isTextContentType(contentType) || contentType === '');
+}
+
+function parseCapturedBody({ url, status, resourceType, contentType, text, includeHtml }) {
+  if (['xhr', 'fetch'].includes(resourceType) && isJsonContentType(contentType)) {
+    if (includeHtml && text === '') return { ok: true, truncated: false, value: null };
+    return parseJsonText(text);
+  }
+  if (includeHtml && shouldInspectBody({ url, status, resourceType, contentType, includeHtml })) {
+    if (['xhr', 'fetch'].includes(resourceType) && (isTextContentType(contentType) || contentType === '')) {
+      if (text.trim() === '') return { ok: true, truncated: false, value: null };
+      const parsed = parseJsonText(text);
+      if (parsed.ok) return parsed;
+      return sanitizeTextBody(text);
+    }
+    return sanitizeHtmlBody(text);
+  }
+  return { ok: false, truncated: false };
+}
+
+function sanitizeTextBody(text) {
+  const htmlSafe = sanitizeHtmlBody(text);
+  if (!htmlSafe.ok || typeof htmlSafe.value !== 'string') return htmlSafe;
+  const redacted = htmlSafe.value.replace(
+    /(^|[?&\s,;])([A-Za-z0-9_.-]+)=([^&"'\s<>\r\n]*)/g,
+    (match, prefix, key) => (isSecretPostKey(key) ? `${prefix}${key}=<redacted>` : match)
+  );
+  return { ok: true, truncated: htmlSafe.truncated, value: redacted };
+}
+
+function sanitizeHtmlBody(html) {
+  if (typeof html !== 'string' || html.length === 0) return { ok: false, truncated: false };
+  const redacted = html.replace(/<input\b([^>]*)>/gi, (full, attrs) => {
+    if (!/\btype\s*=\s*(?:"hidden"|'hidden'|hidden\b)/i.test(attrs)) return full;
+    const nameOrIdMatch = attrs.match(/\b(?:name|id)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const key = nameOrIdMatch?.[1] ?? nameOrIdMatch?.[2] ?? nameOrIdMatch?.[3] ?? '';
+    if (!isSecretPostKey(key)) return full;
+    if (/\bvalue\s*=/i.test(attrs)) {
+      return full.replace(/\bvalue\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/i, 'value="<redacted>"');
+    }
+    return full;
+  });
+  if (redacted.length > MAX_HTML_CHARS) {
+    return {
+      ok: true,
+      truncated: true,
+      value: redacted.slice(0, MAX_HTML_CHARS)
+    };
+  }
+  return { ok: true, truncated: false, value: redacted };
 }
 
 function parseJsonText(text) {
@@ -338,6 +480,24 @@ function parseJsonText(text) {
 function isJsonContentType(value) {
   const mime = String(value ?? '').split(';')[0].trim().toLowerCase();
   return mime === 'application/json' || mime.endsWith('+json') || mime.includes('/json');
+}
+
+function isHtmlContentType(value) {
+  const mime = String(value ?? '').split(';')[0].trim().toLowerCase();
+  return mime === 'text/html' || mime === 'application/xhtml+xml';
+}
+
+function isTextContentType(value) {
+  const mime = String(value ?? '').split(';')[0].trim().toLowerCase();
+  return mime === 'text/plain';
+}
+
+function safeHostname(urlString) {
+  try {
+    return new URL(String(urlString)).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 function normalizeStartUrl(value) {

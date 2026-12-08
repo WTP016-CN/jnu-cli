@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 
 import { kebab, parseArgs } from './lib/args.js';
+import { SERVICE_NAMES } from './lib/cas.js';
 import { CliError, exitCodeFor, toErrorPayload } from './lib/errors.js';
 import { withClient } from './lib/jwxt.js';
 import * as auth from './modules/auth.js';
@@ -9,11 +10,15 @@ import * as completion from './modules/completion.js';
 import * as course from './modules/course.js';
 import * as dev from './modules/dev.js';
 import { doctor } from './modules/doctor.js';
+import * as duty from './modules/duty.js';
+import * as ehall from './modules/ehall.js';
 import * as evaluation from './modules/eval.js';
 import * as exam from './modules/exam.js';
 import * as fee from './modules/fee.js';
 import * as grade from './modules/grade.js';
+import * as jwxk from './modules/jwxk.js';
 import * as library from './modules/library.js';
+import * as mynet from './modules/mynet.js';
 import * as notice from './modules/notice.js';
 import * as profile from './modules/profile.js';
 import * as program from './modules/program.js';
@@ -30,24 +35,30 @@ const COMMANDS = {
     run: ({ options }) => doctor(options)
   },
   'auth login': {
-    summary: 'Open a browser on JNU unified auth; save the JWXT session after you log in.',
+    summary: 'Open JNU unified auth (icas.jnu.edu.cn), or open a --service URL directly so it auto-redirects to CAS.',
     options: {
       browser: { type: 'string', choices: ['chrome', 'edge', 'chromium'] },
+      service: { type: 'string', choices: SERVICE_NAMES },
       timeout: { type: 'integer', min: 15, max: 900 },
       json: { type: 'boolean' }
     },
-    run: ({ options }) => auth.login({ browser: options.browser, timeoutMs: options.timeout ? options.timeout * 1000 : undefined })
+    run: ({ options }) => auth.login({
+      browser: options.browser,
+      service: options.service,
+      timeoutMs: options.timeout ? options.timeout * 1000 : undefined
+    })
   },
   'auth refresh': {
-    summary: 'Silently renew the JWXT session from the saved unified-auth browser profile.',
+    summary: 'Silently renew the unified-auth session (or open a --service URL directly) from the saved browser profile.',
     options: {
       browser: { type: 'string', choices: ['chrome', 'edge', 'chromium'] },
+      service: { type: 'string', choices: SERVICE_NAMES },
       json: { type: 'boolean' }
     },
     run: ({ options }) => auth.refresh(options)
   },
   'auth status': {
-    summary: 'Check whether the saved JWXT session is currently active.',
+    summary: 'Check whether the saved unified-auth / JWXT session is currently active.',
     options: { json: { type: 'boolean' } },
     run: () => auth.status()
   },
@@ -134,14 +145,81 @@ const COMMANDS = {
     run: ({ options }) => withClient((client) => exam.listDeferredExams(client, options), { apps: ['hksq'] })
   },
   'notice list': {
-    summary: 'List JWXT academic notices from the Undergraduate Office (education) and colleges.',
+    summary: 'List JNU campus notices from https://www.jnu.edu.cn/tz/list.psp (requires unified-auth login).',
     options: {
-      category: { type: 'string', choices: ['all', 'education', 'college'] },
+      department: { type: 'string' },
       search: { type: 'string' },
+      page: { type: 'integer', min: 1 },
       limit: { type: 'integer', min: 1, max: 200 },
+      raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
-    run: ({ options }) => withClient((client) => notice.listNotices(client, options))
+    run: ({ options }) => notice.listNotices(options)
+  },
+  'duty list': {
+    summary: 'List JNU holiday duty schedules from https://www.jnu.edu.cn/2017sjgdwzbhz/list.psp (requires unified-auth login).',
+    options: {
+      search: { type: 'string' },
+      page: { type: 'integer', min: 1 },
+      limit: { type: 'integer', min: 1, max: 200 },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => duty.listDutySchedules(options)
+  },
+  'duty view': {
+    summary: 'View duty teachers, phone numbers, and locations for a holiday duty schedule.',
+    options: {
+      id: { type: 'string' },
+      unit: { type: 'string' },
+      teacher: { type: 'string' },
+      search: { type: 'string' },
+      limit: { type: 'integer', min: 1, max: 500 },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => duty.viewDutyRoster(options)
+  },
+  'jwxk rounds': {
+    summary: 'List available course selection rounds from jwxk.jnu.edu.cn (read-only).',
+    options: {
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => jwxk.listJwxkRounds(options)
+  },
+  'jwxk selected': {
+    summary: 'List currently selected courses in jwxk.jnu.edu.cn (read-only).',
+    options: {
+      roundId: { type: 'string' },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => jwxk.listSelectedCourses(options)
+  },
+  'jwxk courses': {
+    summary: 'List selectable courses in jwxk.jnu.edu.cn (read-only).',
+    options: {
+      roundId: { type: 'string' },
+      search: { type: 'string' },
+      category: { type: 'string' },
+      campus: { type: 'string' },
+      limit: { type: 'integer', min: 1, max: 200 },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => jwxk.listSelectableCourses(options)
+  },
+  'ehall services': {
+    summary: 'List student-facing services from JNU Online Service Hall (ehall.jnu.edu.cn).',
+    options: {
+      category: { type: 'string' },
+      search: { type: 'string' },
+      limit: { type: 'integer', min: 1, max: 200 },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => ehall.listEhallServices(options)
   },
   'completion summary': {
     summary: 'Show graduation credit completion rate and per-category credit breakdown.',
@@ -260,15 +338,61 @@ const COMMANDS = {
       })
   },
   'fee unpaid': {
-    summary: 'List unpaid bills from JNU Payment Hall (fee.jnu.edu.cn 交费大厅：学费/住宿费/水电杂费账单).',
+    summary: 'List fee bills (unpaid by default, or all with --include-paid) from https://cw.jnu.edu.cn/fee/PayList.html.',
     options: {
+      includePaid: { type: 'boolean' },
+      page: { type: 'integer', min: 1 },
+      limit: { type: 'integer', min: 1, max: 100 },
       raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
     run: ({ options }) => fee.listUnpaidFees(options)
   },
+  'fee paid': {
+    summary: 'List paid fee records and e-receipt metadata from cw.jnu.edu.cn/fee/PayRecord.html.',
+    options: {
+      year: { type: 'integer', min: 2000, max: 2100 },
+      projectCode: { type: 'string' },
+      page: { type: 'integer', min: 1 },
+      limit: { type: 'integer', min: 1, max: 100 },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => fee.listPaidFees(options)
+  },
+  'fee orders': {
+    summary: 'List student payment order history from cw.jnu.edu.cn/fee/OrderRecord.html.',
+    options: {
+      status: { type: 'string' },
+      page: { type: 'integer', min: 1 },
+      limit: { type: 'integer', min: 1, max: 100 },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => fee.listFeeOrders(options)
+  },
+  'mynet status': {
+    summary: 'Query campus network account status and expiration date (mynet.jnu.edu.cn).',
+    options: {
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => mynet.getMynetStatus(options)
+  },
+  'mynet pay': {
+    summary: 'Preview campus network renewal fee (--quote) or generate a pay.jnu.edu.cn payment order and QR code.',
+    options: {
+      months: { type: 'integer', min: 1, max: 48 },
+      amount: { type: 'string' },
+      quote: { type: 'boolean' },
+      qrOut: { type: 'string' },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => mynet.createMynetPayment(options)
+  },
   'silab login': {
-    summary: 'Open a browser on silab.jnu.edu.cn and save the session cookies after you log in.',
+    summary: 'Open silab.jnu.edu.cn directly (auto-redirects to icas.jnu.edu.cn) and save session cookies.',
     options: {
       browser: { type: 'string', choices: ['chrome', 'edge', 'chromium'] },
       timeout: { type: 'integer', min: 15, max: 900 },
@@ -286,19 +410,22 @@ const COMMANDS = {
     run: () => silab.status()
   },
   'dev capture': {
-    summary: 'Open jw.jnu.edu.cn and record JSON XHR/fetch responses for endpoint discovery.',
+    summary: 'Open a JNU site (or --service target URL directly) and record JSON traffic (add --include-html for JNU HTML pages).',
     options: {
       url: { type: 'string' },
+      service: { type: 'string', choices: SERVICE_NAMES },
+      includeHtml: { type: 'boolean' },
       browser: { type: 'string', choices: ['chrome', 'edge', 'chromium'] },
       json: { type: 'boolean' }
     },
     run: ({ options }) => dev.capture(options)
   },
   'dev import-har': {
-    summary: 'Extract JSON XHR/fetch responses from a browser HAR into a capture JSON file.',
+    summary: 'Extract JSON XHR/fetch responses (add --include-html for JNU HTML pages) from a browser HAR.',
     options: {
       file: { type: 'string' },
       out: { type: 'string' },
+      includeHtml: { type: 'boolean' },
       json: { type: 'boolean' }
     },
     run: ({ options }) => dev.importHar(options)

@@ -1,72 +1,276 @@
-import { readFile } from 'node:fs/promises';
-
-import { CookieJar } from '../lib/cookies.js';
 import { CliError } from '../lib/errors.js';
-import { notCaptured } from '../lib/not-captured.js';
-import { paceRequest } from '../lib/rate-limit.js';
-import { loadState } from '../lib/state.js';
+import { withServiceSession } from '../lib/http-session.js';
+import { isMockMode, readMockRoute } from '../lib/mock.js';
+import {
+  parseFeeInfoList,
+  parseOrderRecords,
+  parsePaidRecords,
+  sanitizeFeeInfoRaw,
+  sanitizePaidRecordsRaw,
+  sumMoney
+} from '../parsers/fee-parser.js';
 
-const FEE_BASE_URL = (process.env.JNU_PAY_BASE_URL || 'https://fee.jnu.edu.cn/client/api').replace(/\/+$/, '');
-const FEE_LOGIN_HINT = 'The real fee.jnu.edu.cn payment hall interface has not been captured yet.';
+export const FEE_ORIGIN = 'https://cw.jnu.edu.cn';
+export const FEE_ENTRY_URL = `${FEE_ORIGIN}/fee/PayList.html`;
+export const FEE_PAID_URL = `${FEE_ORIGIN}/fee/PayRecord.html`;
+export const FEE_ORDER_URL = `${FEE_ORIGIN}/fee/OrderRecord.html`;
 
-export async function listUnpaidFees({ raw = false } = {}) {
-  if (process.env.JNU_BACKEND === 'mock') {
-    if (process.env.JNU_MOCK_LOGGED_OUT === '1') {
-      throw new CliError('LOGIN_REQUIRED', 'Mock pay session is logged out.', { hint: FEE_LOGIN_HINT });
+const FEE_BASE_URL = (process.env.JNU_PAY_BASE_URL || `${FEE_ORIGIN}/fee`).replace(/\/+$/, '');
+const FEE_LOGIN_HINT = 'Run `jnu-cli auth refresh --service fee` or `jnu-cli auth login --service fee` to sign in to cw.jnu.edu.cn first.';
+
+async function ensureFeeSession(requestJson, referer) {
+  const loggedIn = await requestJson(
+    'GET',
+    `${FEE_BASE_URL}/passport/islogined?t=${Math.random()}&_=${Date.now()}`,
+    {
+      referer,
+      origin: FEE_ORIGIN
     }
-    const file = process.env.JNU_MOCK_FILE;
-    const table = file ? JSON.parse(await readFile(file, 'utf8')) : {};
-    const payload = table['PAY GET /client/necessary/list'];
-    if (!payload) {
-      throw new CliError('UPSTREAM_ERROR', 'No mock pay fixture for PAY GET /client/necessary/list');
-    }
-    const list = Array.isArray(payload.data) ? payload.data : [];
+  );
+  if (loggedIn !== true) {
+    throw new CliError('LOGIN_REQUIRED', 'cw.jnu.edu.cn session is not active or has expired.', {
+      hint: FEE_LOGIN_HINT,
+      details: { islogined: loggedIn }
+    });
+  }
+}
+
+export async function listUnpaidFees({
+  includePaid = false,
+  page = 1,
+  limit = 20,
+  raw = false,
+  state,
+  fetchImpl,
+  persist
+} = {}) {
+  const showPaid = includePaid ? 'true' : 'false';
+  let payload;
+
+  if (isMockMode() && !fetchImpl) {
+    payload = await readMockRoute(`FEE POST /fee/sf/Home/QueryFeeInfo?showPaid=${showPaid}`, {
+      loginHint: FEE_LOGIN_HINT
+    });
+  } else {
+    payload = await withServiceSession(
+      {
+        host: 'cw.jnu.edu.cn',
+        entryUrl: FEE_ENTRY_URL,
+        paceKey: 'fee',
+        loginHint: FEE_LOGIN_HINT,
+        emptyBodyMeansAuthExpired: true,
+        state,
+        fetchImpl,
+        persist
+      },
+      async ({ requestJson }) => {
+        await ensureFeeSession(requestJson, FEE_ENTRY_URL);
+        return requestJson('POST', `${FEE_BASE_URL}/sf/Home/QueryFeeInfo`, {
+          referer: FEE_ENTRY_URL,
+          origin: FEE_ORIGIN,
+          form: {
+            showPaid,
+            pageIndex: String(page - 1),
+            pageSize: String(limit),
+            sortField: '',
+            sortOrder: ''
+          }
+        });
+      }
+    );
+  }
+
+  const parsed = parseFeeInfoList(payload);
+  return {
+    entryUrl: FEE_ENTRY_URL,
+    includePaid: Boolean(includePaid),
+    page,
+    limit,
+    total: parsed.total,
+    count: parsed.items.length,
+    totalReceivable: parsed.totalReceivable,
+    totalPaid: parsed.totalPaid,
+    totalUnpaid: parsed.totalUnpaid,
+    items: parsed.items,
+    ...(raw ? { raw: sanitizeFeeInfoRaw(payload) } : {})
+  };
+}
+
+export async function listPaidFees({
+  year,
+  projectCode,
+  page = 1,
+  limit = 20,
+  raw = false,
+  state,
+  fetchImpl,
+  persist
+} = {}) {
+  const useMock = isMockMode() && !fetchImpl;
+  let payload;
+
+  if (useMock) {
+    payload = await readMockRoute('FEE POST /fee/sf/Home/QueryPaidRecords', {
+      loginHint: FEE_LOGIN_HINT
+    });
+  } else {
+    const yearText = year !== undefined && year !== null ? String(year) : '';
+    const projectText = projectCode ? String(projectCode).trim() : '';
+    payload = await withServiceSession(
+      {
+        host: 'cw.jnu.edu.cn',
+        entryUrl: FEE_ENTRY_URL,
+        paceKey: 'fee',
+        loginHint: FEE_LOGIN_HINT,
+        emptyBodyMeansAuthExpired: true,
+        state,
+        fetchImpl,
+        persist
+      },
+      async ({ requestJson }) => {
+        await ensureFeeSession(requestJson, FEE_PAID_URL);
+        return requestJson('POST', `${FEE_BASE_URL}/sf/Home/QueryPaidRecords`, {
+          referer: FEE_PAID_URL,
+          origin: FEE_ORIGIN,
+          form: {
+            pageIndex: String(page - 1),
+            pageSize: String(limit),
+            'conditions[0].name': 'xmbh',
+            'conditions[0].value': projectText,
+            'conditions[0].method': '=',
+            'conditions[0].group': '0',
+            'conditions[1].name': 'sfnd',
+            'conditions[1].value': yearText,
+            'conditions[1].method': '>=',
+            'conditions[1].group': '0',
+            'conditions[2].name': 'sfnd',
+            'conditions[2].value': yearText,
+            'conditions[2].method': '<=',
+            'conditions[2].group': '0',
+            'conditions[3].name': 'sfqjbh',
+            'conditions[3].value': '',
+            'conditions[3].method': '=',
+            'conditions[3].group': '0',
+            'conditions[4].name': 'cjsj',
+            'conditions[4].value': '',
+            'conditions[4].method': '>=',
+            'conditions[4].group': '0',
+            'conditions[5].name': 'cjsj',
+            'conditions[5].value': '',
+            'conditions[5].method': '<=',
+            'conditions[5].group': '0',
+            sortField: '',
+            sortOrder: ''
+          }
+        });
+      }
+    );
+  }
+
+  const parsed = parsePaidRecords(payload);
+  let records = parsed.records;
+  let total = parsed.total;
+  let totalAmount = parsed.totalAmount;
+
+  if (useMock) {
+    const codeFilter = projectCode ? String(projectCode).trim() : null;
+    records = records.filter((record) => {
+      if (year !== undefined && year !== null && Number(record.year) !== Number(year)) return false;
+      if (codeFilter && String(record.projectCode ?? '') !== codeFilter) return false;
+      return true;
+    });
+    total = records.length;
+    totalAmount = sumMoney(records.map((record) => record.amount));
+    const offset = (page - 1) * limit;
+    records = records.slice(offset, offset + limit);
+  }
+
+  return {
+    entryUrl: FEE_PAID_URL,
+    page,
+    limit,
+    ...(year !== undefined && year !== null ? { year: Number(year) } : {}),
+    ...(projectCode ? { projectCode } : {}),
+    total,
+    count: records.length,
+    totalAmount,
+    records,
+    ...(raw ? { raw: sanitizePaidRecordsRaw(payload) } : {})
+  };
+}
+
+export async function listFeeOrders({
+  status,
+  page = 1,
+  limit = 20,
+  raw = false,
+  state,
+  fetchImpl,
+  persist
+} = {}) {
+  const useMock = isMockMode() && !fetchImpl;
+  let payload;
+
+  if (useMock) {
+    payload = await readMockRoute('FEE POST /fee/sf/home/GetOrderRecord', {
+      loginHint: FEE_LOGIN_HINT
+    });
+  } else {
+    payload = await withServiceSession(
+      {
+        host: 'cw.jnu.edu.cn',
+        entryUrl: FEE_ENTRY_URL,
+        paceKey: 'fee',
+        loginHint: FEE_LOGIN_HINT,
+        emptyBodyMeansAuthExpired: true,
+        state,
+        fetchImpl,
+        persist
+      },
+      async ({ requestJson }) => {
+        await ensureFeeSession(requestJson, FEE_ORDER_URL);
+        return requestJson('POST', `${FEE_BASE_URL}/sf/home/GetOrderRecord`, {
+          referer: FEE_ORDER_URL,
+          origin: FEE_ORIGIN,
+          form: {
+            'qa.pageIndex': String(page - 1),
+            'qa.pageSize': String(limit)
+          }
+        });
+      }
+    );
+  }
+
+  const parsed = parseOrderRecords(payload);
+  const statusFilter = status ? String(status).trim().toLowerCase() : null;
+  let orders = statusFilter
+    ? parsed.orders.filter((order) => String(order.status ?? '').toLowerCase().includes(statusFilter))
+    : parsed.orders;
+
+  if (useMock) {
+    const offset = (page - 1) * limit;
+    const totalMatched = orders.length;
+    orders = orders.slice(offset, offset + limit);
     return {
-      count: list.length,
-      items: list,
+      entryUrl: FEE_ORDER_URL,
+      page,
+      limit,
+      ...(status ? { status } : {}),
+      total: statusFilter ? totalMatched : parsed.total,
+      count: orders.length,
+      orders,
       ...(raw ? { raw: payload } : {})
     };
   }
 
-  if (process.env.JNU_ENDPOINTS_CAPTURED !== '1') {
-    throw notCaptured('fee.jnu.edu.cn payment hall');
-  }
-  const session = await loadState();
-  if (!session?.cookies?.length) {
-    throw new CliError('LOGIN_REQUIRED', 'JNU payment hall session is missing.', { hint: FEE_LOGIN_HINT });
-  }
-
-  await paceRequest('pay', 400);
-  const jar = new CookieJar(session.cookies);
-  const url = `${FEE_BASE_URL}/client/necessary/list`;
-  const cookieHeader = jar.header(url);
-  const res = await fetch(url, {
-    headers: {
-      Accept: 'application/json, text/plain, */*',
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) jnu-cli/0.3',
-      ...(cookieHeader ? { Cookie: cookieHeader } : {})
-    },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(15000)
-  });
-
-  if (res.status === 401 || res.status === 403 || (res.status >= 300 && res.status < 400)) {
-    throw new CliError('LOGIN_REQUIRED', 'JNU payment hall (fee.jnu.edu.cn) session expired.', {
-      hint: FEE_LOGIN_HINT
-    });
-  }
-
-  const payload = await res.json().catch(() => null);
-  if (!payload || payload.code === 401 || payload.state === 401) {
-    throw new CliError('LOGIN_REQUIRED', payload?.message || 'JNU payment hall login required.', {
-      hint: FEE_LOGIN_HINT
-    });
-  }
-
-  const items = Array.isArray(payload?.data) ? payload.data : (Array.isArray(payload?.result) ? payload.result : []);
   return {
-    count: items.length,
-    items,
+    entryUrl: FEE_ORDER_URL,
+    page,
+    limit,
+    ...(status ? { status } : {}),
+    total: statusFilter ? orders.length : parsed.total,
+    count: orders.length,
+    orders,
     ...(raw ? { raw: payload } : {})
   };
 }

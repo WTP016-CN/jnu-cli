@@ -6,6 +6,7 @@ import { launchProfile } from '../lib/browser.js';
 import { CliError } from '../lib/errors.js';
 
 export const SILAB_URL = 'https://silab.jnu.edu.cn';
+export const SILAB_LOGIN_URL = SILAB_URL;
 
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const SILAB_HOST = 'silab.jnu.edu.cn';
@@ -19,6 +20,7 @@ export async function login({ browser, timeoutMs = LOGIN_TIMEOUT_MS } = {}) {
     return {
       saved: true,
       browser: 'mock',
+      entryUrl: SILAB_LOGIN_URL,
       cookieCount: 1,
       savedAt: new Date().toISOString(),
       statePath: silabStatePath(),
@@ -42,8 +44,8 @@ export async function login({ browser, timeoutMs = LOGIN_TIMEOUT_MS } = {}) {
   });
 
   process.stderr.write(
-    `Opened ${launched.browser.label}. Complete the JNU SILab login in the window, ` +
-    `then close it to save the session (timeout ${Math.round(timeoutMs / 1000)}s).\n`
+    `Opened ${launched.browser.label} on ${SILAB_URL}. Complete JNU unified-auth login after redirection, ` +
+    `then close the window to save the session (timeout ${Math.round(timeoutMs / 1000)}s).\n`
   );
 
   try {
@@ -89,6 +91,7 @@ export async function login({ browser, timeoutMs = LOGIN_TIMEOUT_MS } = {}) {
   return {
     saved: true,
     browser: launched.browser.id,
+    entryUrl: SILAB_LOGIN_URL,
     cookieCount: cookies.length,
     savedAt,
     statePath,

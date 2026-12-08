@@ -247,8 +247,9 @@ test('CLI contract: returns UNKNOWN_COMMAND and INVALID_ARGUMENT with exit code 
 test('CLI contract: notice, completion, program, catalog, profile, and export-ics', async () => {
   const notices = await invoke(['notice', 'list', '--search', '交流']);
   assert.equal(notices.code, 0);
+  assert.equal(notices.body.data.sourceUrl, 'https://www.jnu.edu.cn/tz/list.psp');
   assert.equal(notices.body.data.count, 1);
-  assert.equal(notices.body.data.notices[0].sourceLabel, '教务部');
+  assert.equal(notices.body.data.notices[0].department, '本科生院');
 
   const comp = await invoke(['completion', 'summary']);
   assert.equal(comp.code, 0);
@@ -306,7 +307,7 @@ test('CLI contract: notice, completion, program, catalog, profile, and export-ic
   assert.match(ics.body.data.ics, /DTSTART;TZID=Asia\/Shanghai:20261026T080000/);
 });
 
-test('CLI contract: library search & holdings and fee unpaid', async () => {
+test('CLI contract: library search & holdings and fee commands', async () => {
   const libSearch = await invoke(['library', 'search', '--query', '算法导论', '--campus', '番禺校区']);
   assert.equal(libSearch.code, 0);
   assert.equal(libSearch.body.data.count, 1);
@@ -322,8 +323,27 @@ test('CLI contract: library search & holdings and fee unpaid', async () => {
 
   const unpaid = await invoke(['fee', 'unpaid']);
   assert.equal(unpaid.code, 0);
+  assert.equal(unpaid.body.data.entryUrl, 'https://cw.jnu.edu.cn/fee/PayList.html');
   assert.equal(unpaid.body.data.count, 1);
-  assert.equal(unpaid.body.data.items[0].feeName, '2026学年住宿费');
+  assert.equal(unpaid.body.data.items[0].feeName, '高等学校住宿费');
+  assert.equal(unpaid.body.data.items[0].unpaidAmount, 1800);
+
+  const allBills = await invoke(['fee', 'unpaid', '--include-paid']);
+  assert.equal(allBills.code, 0);
+  assert.equal(allBills.body.data.count, 2);
+  assert.equal(allBills.body.data.totalPaid, 6850);
+  assert.equal(allBills.body.data.totalUnpaid, 1800);
+
+  const paid = await invoke(['fee', 'paid']);
+  assert.equal(paid.code, 0);
+  assert.equal(paid.body.data.count, 2);
+  assert.equal(paid.body.data.totalAmount, 7310);
+  assert.equal(paid.body.data.records[0].feeName, '高等学校学费');
+
+  const orders = await invoke(['fee', 'orders', '--status', '已支付']);
+  assert.equal(orders.code, 0);
+  assert.equal(orders.body.data.count, 1);
+  assert.equal(orders.body.data.orders[0].orderNo, '20260901000000001');
 });
 
 test('anti-high-frequency rate limiter rejects a repeated action inside its cooldown', async () => {

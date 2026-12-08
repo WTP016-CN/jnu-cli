@@ -82,7 +82,7 @@ test('uncaptured JWXT modules fail closed before touching fetch in real mode', a
 
   for (const operation of [
     () => creditSummary(client),
-    () => listNotices(client)
+    () => listNotices()
   ]) {
     await assert.rejects(operation, (error) => {
       const payload = toErrorPayload(error);
@@ -134,10 +134,6 @@ test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', asyn
   assert.equal(library.code, 4);
   assert.equal(library.body.error.code, 'UPSTREAM_NOT_CAPTURED');
 
-  const fee = await invoke(['fee', 'unpaid'], realEnv);
-  assert.equal(fee.code, 4);
-  assert.equal(fee.body.error.code, 'UPSTREAM_NOT_CAPTURED');
-
   const venues = await invoke(['gym', 'venues'], realEnv);
   assertCommandUnavailable(venues, 'gym venues');
 
@@ -158,6 +154,33 @@ test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', asyn
   const compCourses = await invoke(['completion', 'courses'], realEnv);
   assert.equal(compCourses.code, 4);
   assert.equal(compCourses.body.error.code, 'UPSTREAM_NOT_CAPTURED');
+
+  for (const args of [
+    ['notice', 'list'],
+    ['duty', 'list'],
+    ['duty', 'view'],
+    ['jwxk', 'rounds'],
+    ['jwxk', 'selected'],
+    ['jwxk', 'courses'],
+    ['ehall', 'services']
+  ]) {
+    const res = await invoke(args, realEnv);
+    assert.equal(res.code, 4, `${args.join(' ')} must exit 4 in uncaptured real mode`);
+    assert.equal(res.body.error.code, 'UPSTREAM_NOT_CAPTURED');
+  }
+
+  for (const args of [
+    ['fee', 'unpaid'],
+    ['fee', 'paid'],
+    ['fee', 'orders'],
+    ['mynet', 'status'],
+    ['mynet', 'pay'],
+    ['mynet', 'pay', '--months', '1', '--quote']
+  ]) {
+    const res = await invoke(args, realEnv);
+    assert.equal(res.code, 3, `${args.join(' ')} must require login when logged out in real mode`);
+    assert.equal(res.body.error.code, 'LOGIN_REQUIRED');
+  }
 });
 
 function assertCommandUnavailable(result, command) {
@@ -177,8 +200,18 @@ test('dev capture is a structured no-op in mock mode and defaults to JNU JWXT', 
   assert.equal(result.body.ok, true);
   assert.equal(result.body.data.backend, 'mock');
   assert.equal(result.body.data.startUrl, 'https://jw.jnu.edu.cn/');
+  assert.equal(result.body.data.includeHtml, false);
   assert.equal(result.body.data.written, false);
   assert.equal(result.body.data.count, 0);
+
+  const portalResult = await invoke(['dev', 'capture', '--service', 'notice', '--include-html']);
+  assert.equal(portalResult.code, 0);
+  assert.equal(portalResult.body.data.startUrl, 'https://www.jnu.edu.cn/tz/list.psp');
+  assert.equal(portalResult.body.data.includeHtml, true);
+
+  const conflict = await invoke(['dev', 'capture', '--url', 'https://jw.jnu.edu.cn', '--service', 'notice']);
+  assert.equal(conflict.code, 2);
+  assert.equal(conflict.body.error.code, 'INVALID_ARGUMENT');
 });
 
 test('dev import-har extracts only JSON XHR/fetch responses and redacts secrets', async () => {
@@ -579,6 +612,89 @@ test('recordResponse captures referer, requestContentType, and sanitized postDat
   assert.equal(getEntry.postDataTruncated, false);
 });
 
+test('dev capture and dev import-har support opt-in --include-html for non-auth JNU HTML pages only', async () => {
+  const makeHtmlResponse = ({ url, status = 200, html }) => ({
+    url: () => url,
+    status: () => status,
+    headers: () => ({ 'content-type': 'text/html; charset=utf-8' }),
+    text: async () => html,
+    request: () => ({
+      method: () => 'GET',
+      url: () => url,
+      resourceType: () => 'document',
+      headers: () => ({}),
+      postData: () => null
+    })
+  });
+
+  const portalRes = makeHtmlResponse({
+    url: 'https://www.jnu.edu.cn/tz/list.psp?token=secret',
+    html: '<html><input type="hidden" name="csrftoken" value="secret-csrf"><ul><li>通知</li></ul></html>'
+  });
+  assert.equal(await recordResponse(portalRes), null);
+
+  const capturedPortal = await recordResponse(portalRes, { includeHtml: true });
+  assert.equal(capturedPortal.resourceType, 'document');
+  assert.equal(capturedPortal.url, 'https://www.jnu.edu.cn/tz/list.psp?token=%3Credacted%3E');
+  assert.match(capturedPortal.body, /value="<redacted>"/);
+  assert.match(capturedPortal.body, /<ul><li>通知<\/li><\/ul>/);
+
+  const authHtml = await recordResponse(
+    makeHtmlResponse({ url: 'https://icas.jnu.edu.cn/cas/login', html: '<form></form>' }),
+    { includeHtml: true }
+  );
+  assert.equal(authHtml, null);
+
+  const externalHtml = await recordResponse(
+    makeHtmlResponse({ url: 'https://evil.example.com/page', html: '<html>bad</html>' }),
+    { includeHtml: true }
+  );
+  assert.equal(externalHtml, null);
+
+  const htmlHar = {
+    log: {
+      version: '1.2',
+      entries: [
+        {
+          startedDateTime: '2026-10-26T02:00:00.000Z',
+          _resourceType: 'document',
+          request: { method: 'GET', url: 'https://www.jnu.edu.cn/2017sjgdwzbhz/list.psp', headers: [] },
+          response: {
+            status: 200,
+            headers: [{ name: 'content-type', value: 'text/html; charset=utf-8' }],
+            content: { text: '<table><tr><td>值班表</td></tr></table>' }
+          }
+        },
+        {
+          startedDateTime: '2026-10-26T02:00:01.000Z',
+          _resourceType: 'document',
+          request: { method: 'GET', url: 'https://icas.jnu.edu.cn/cas/login', headers: [] },
+          response: {
+            status: 200,
+            headers: [{ name: 'content-type', value: 'text/html' }],
+            content: { text: '<form>login</form>' }
+          }
+        }
+      ]
+    }
+  };
+  const htmlHarPath = join(tempHome, 'portal.har');
+  const defaultOut = join(tempHome, 'portal-default.json');
+  const htmlOut = join(tempHome, 'portal-html.json');
+  writeFileSync(htmlHarPath, JSON.stringify(htmlHar), 'utf8');
+
+  const withoutFlag = await invoke(['dev', 'import-har', '--file', htmlHarPath, '--out', defaultOut]);
+  assert.equal(withoutFlag.code, 0);
+  assert.equal(withoutFlag.body.data.count, 0);
+
+  const withFlag = await invoke(['dev', 'import-har', '--file', htmlHarPath, '--out', htmlOut, '--include-html']);
+  assert.equal(withFlag.code, 0);
+  assert.equal(withFlag.body.data.includeHtml, true);
+  assert.equal(withFlag.body.data.count, 1);
+  const saved = JSON.parse(readFileSync(htmlOut, 'utf8'));
+  assert.equal(saved.entries[0].url, 'https://www.jnu.edu.cn/2017sjgdwzbhz/list.psp');
+});
+
 test('silab login/status use JNU naming and an isolated mock/real cookie state', async () => {
   const initial = await invoke(['silab', 'status']);
   assert.equal(initial.code, 0);
@@ -588,6 +704,7 @@ test('silab login/status use JNU naming and an isolated mock/real cookie state',
   const login = await invoke(['silab', 'login']);
   assert.equal(login.code, 0);
   assert.equal(login.body.data.saved, true);
+  assert.equal(login.body.data.entryUrl, 'https://silab.jnu.edu.cn');
   assert.equal(login.body.data.backend, 'mock');
   assert.equal(login.body.data.statePath, join(tempHome, 'silab-session.json'));
   assert.equal(login.body.data.cookieCount, 1);

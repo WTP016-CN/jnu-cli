@@ -1,6 +1,6 @@
 ---
 name: jnu-cli-skill
-description: Query and interact with Jinan University (JNU / 暨南大学) campus services via the local `jnu-cli` tool: undergraduate academic services (jw.jnu.edu.cn), library OPAC holdings (lib.jnu.edu.cn), the Payment Hall (fee.jnu.edu.cn), and the laboratory safety system (silab.jnu.edu.cn). Reuses browser login sessions without handling passwords and strictly prohibits high-frequency access.
+description: Query and interact with Jinan University (JNU / 暨南大学) campus services via the local `jnu-cli` tool: unified auth (`icas.jnu.edu.cn`), academic services (`jw.jnu.edu.cn`, `jwxk.jnu.edu.cn`), service hall (`ehall.jnu.edu.cn`), portal notices & holiday duty schedules (`www.jnu.edu.cn`), student payment (`cw.jnu.edu.cn/fee/PayList.html`), campus network (`mynet.jnu.edu.cn`), library OPAC (`lib.jnu.edu.cn`), and laboratory safety (`silab.jnu.edu.cn`). Reuses browser login sessions without handling passwords and strictly prohibits high-frequency access.
 version: 0.3.0
 license: MIT
 ---
@@ -11,8 +11,8 @@ license: MIT
 
 ## Strict Anti-High-Frequency & Rate-Limit Rules (严禁高频访问限制)
 
-- **严禁高频访问与轮询（NO High-Frequency Polling or Burst Loops）**：
-  - 绝不允许通过 `while`/`for` 循环、定时脚本、后台高频轮询或并发请求连续调用任何 `jnu-cli` 命令（包括但不限于持续监控、自动重试、批量爬取图书馆或全校开课目录）。
+- **严禁高频访问、轮询与抢课（NO High-Frequency Polling, Sniping, or Burst Loops）**：
+  - 绝不允许通过 `while`/`for` 循环、定时脚本、后台高频轮询或并发请求连续调用任何 `jnu-cli` 命令（包括但不限于 `jwxk` 选课轮询/刷课、持续监控、自动重试、批量爬取图书馆或全校开课目录，或短时间内重复创建 `mynet pay` 缴费订单）。
   - 每次用户对话回合中，针对同一资源的查询最多执行 **1 次**；如需分页或跟进查询，单回合内总调用次数不得超过 **3 次**。
 - **遇到限流立即熔断**：一旦任何命令返回 `error.code === "RATE_LIMITED"` 或 WAF 拦截提示，必须立即停止所有后续调用，不得重试。
 
@@ -27,17 +27,17 @@ license: MIT
 
 ## Readiness & Login Flow
 
-1. **JWXT (本科教务系统 `jw.jnu.edu.cn`)**:
+1. **Unified Auth & JWXT (`icas.jnu.edu.cn` -> `jw.jnu.edu.cn` / subsystems)**:
    - Check status: `jnu-cli auth status`
-   - If `loggedIn: false`, try `jnu-cli auth refresh` once; if it still returns `LOGIN_REQUIRED`, run `jnu-cli auth login` and ask the user to complete login in the opened browser window.
-   - Verified/adapted JWXT query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `profile`, `catalog`, `program`, `completion summary`), while uncaptured commands (`grade credits`, `completion courses`, `notice`) fail closed with `UPSTREAM_NOT_CAPTURED`.
+   - If `loggedIn: false`, try `jnu-cli auth refresh` once; if it still returns `LOGIN_REQUIRED`, run `jnu-cli auth login` (opens `https://icas.jnu.edu.cn/cas/login`; pass `--service <name>` to open a target service URL directly so it auto-redirects to CAS) and ask the user to complete login in the opened browser window.
+   - Verified/adapted query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `profile`, `catalog`, `program`, `completion summary`, `fee unpaid/paid/orders`, `mynet status`, `mynet pay`), while uncaptured commands (`grade credits`, `completion courses`, `notice`, `duty`, `jwxk`, `ehall`, `library`) fail closed with `UPSTREAM_NOT_CAPTURED`.
 2. **Library OPAC (图书馆馆藏检索)**:
    - No login is required. `jnu-cli library search` and `jnu-cli library holdings` remain available, but real mode requires verified captured OPAC traffic and otherwise fails closed.
 3. **SILab (实验室安全管理系统 `silab.jnu.edu.cn`)**:
-   - `jnu-cli silab login` opens a browser and saves cookies after the user finishes login.
+   - `jnu-cli silab login` opens `https://silab.jnu.edu.cn` directly (letting it auto-redirect to `icas.jnu.edu.cn`) and saves cookies after the user finishes login.
    - `jnu-cli silab status` only checks the locally saved cookie state.
-4. **Payment Hall (交费大厅 `fee.jnu.edu.cn`)**:
-   - `jnu-cli fee unpaid` is the supported fee command. Real mode requires verified captured traffic and otherwise fails closed.
+4. **Student Payment & Campus Network (`cw.jnu.edu.cn/fee/...`, `mynet.jnu.edu.cn`, `pay.jnu.edu.cn`)**:
+   - `jnu-cli fee unpaid`, `jnu-cli fee paid`, `jnu-cli fee orders`, `jnu-cli mynet status`, and `jnu-cli mynet pay` (both `--quote` and order submission -> `pay.jnu.edu.cn` QR via `renewSaveOrder`) are adapted from captured traffic and auto-exchange CAS tickets when `CASTGC` is saved. `mynet pay` enforces a 3-second cooldown lock (`rate-limit.json`); never invoke `mynet pay` repeatedly in a loop.
 5. **Uncaptured and removed systems**:
    - If any command returns `UPSTREAM_NOT_CAPTURED`, ask the user to run `jnu-cli dev capture` (or export a HAR and run `jnu-cli dev import-har --file <path>`), then adapt the module from the recorded traffic.
    - Never guess endpoints, and never bypass JNU unified authentication or WebVPN.
@@ -56,21 +56,29 @@ license: MIT
 | Available exam weeks in a term | `jnu-cli exam weeks [--term YYYY-N]` |
 | Exam schedule (all or filtered) | `jnu-cli exam list [--term YYYY-N] [--type "期末考试"\|"补考"\|"缓考"] [--week-id ID]` |
 | Deferred-exam applications (缓考申请) | `jnu-cli exam deferred [--term YYYY-N] [--limit 20]` |
-| Undergraduate Office & college notices | `jnu-cli notice list [--category all\|education\|college] [--search 关键词] [--limit 20]` |
+| Campus portal notices (需认证登录) | `jnu-cli notice list [--department 部门] [--search 关键词] [--page 1] [--limit 20]` |
+| Holiday duty schedule list (需认证登录) | `jnu-cli duty list [--search 关键词] [--page 1] [--limit 20]` |
+| Holiday duty teachers, phones, and locations | `jnu-cli duty view [--id ID] [--unit 机构] [--teacher 教师] [--search 关键词]` |
 | Graduation credit completion audit | `jnu-cli completion summary [--culture-type ID]` / `jnu-cli completion courses [--category 代码] [--search 关键词]` *(course-detail view uncaptured; fails closed in real mode)* |
 | Personal training program (个人培养方案) | `jnu-cli program view [--program-id ID] [--category 分组] [--search 关键词]` |
 | Search university-wide training programs | `jnu-cli program search [--name 方案名] [--grade 年级] [--college 学院] [--major 专业] [--page 1] [--limit 20]` |
 | Search university-wide course offerings | `jnu-cli catalog search [--term YYYY-N] [--name 课程名] [--code 课程代码] [--teacher 教师] [--department 院系] [--campus 校区]` |
+| Course selection rounds / selected / catalog (read-only) | `jnu-cli jwxk rounds` / `jnu-cli jwxk selected` / `jnu-cli jwxk courses [--search 关键词] [--campus 校区]` |
+| Online service hall student catalog (`ehall`) | `jnu-cli ehall services [--category 分类] [--search 关键词] [--limit 50]` |
 | Student academic record & profile | `jnu-cli profile view` |
 | Teaching evaluation completion status | `jnu-cli eval status [--term YYYY-N]` |
 | Pending teaching evaluation questionnaires | `jnu-cli eval list [--term YYYY-N]` |
 | Search library books & campus call numbers | `jnu-cli library search --query 关键词 [--field any\|title\|author\|isbn\|callno] [--lang zh\|en] [--campus 校区]` |
 | Check per-copy on-shelf status & shelf location | `jnu-cli library holdings --doc 书目号 [--lang zh\|en] [--campus 校区] [--available]` |
-| List unpaid bills in JNU Payment Hall | `jnu-cli fee unpaid` |
+| List unpaid / all fee bills (`cw.jnu.edu.cn`) | `jnu-cli fee unpaid [--include-paid] [--page 1] [--limit 20]` |
+| List paid fee records & receipts | `jnu-cli fee paid [--year YYYY] [--project-code 代码] [--page 1] [--limit 20]` |
+| List fee payment order history | `jnu-cli fee orders [--status 状态] [--page 1] [--limit 20]` |
+| Campus network status & expiration (`mynet`) | `jnu-cli mynet status` |
+| Preview renewal fee or create payment QR | `jnu-cli mynet pay [--months 1..48] [--quote] [--qr-out path.svg]` |
 | Authenticate with SILab | `jnu-cli silab login` |
 | Check SILab session state | `jnu-cli silab status` |
-| Record JNU endpoints in the browser | `jnu-cli dev capture [--url URL]` |
-| Convert a browser HAR into a capture file | `jnu-cli dev import-har --file <HAR> [--out <capture.json>]` |
+| Record JNU endpoints / HTML / 3xx redirects | `jnu-cli dev capture [--url URL \| --service NAME] [--include-html]` |
+| Convert a browser HAR into a capture file | `jnu-cli dev import-har --file <HAR> [--out <capture.json>] [--include-html]` |
 | Environment / network diagnosis | `jnu-cli doctor` |
 | Disconnect & wipe local session | `jnu-cli auth logout` |
 
