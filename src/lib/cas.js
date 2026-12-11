@@ -9,7 +9,7 @@ export const SERVICE_TARGETS = Object.freeze({
   jwxt: 'https://jw.jnu.edu.cn/new/index.html',
   silab: 'https://silab.jnu.edu.cn',
   jwxk: 'https://jwxk.jnu.edu.cn',
-  ehall: 'https://ehall.jnu.edu.cn',
+  ehall: 'https://ehall.jnu.edu.cn/taskcenter/workflow/index',
   fee: 'https://cw.jnu.edu.cn/fee/PayList.html',
   mynet: 'https://mynet.jnu.edu.cn',
   notice: 'https://www.jnu.edu.cn/tz/list.psp',
@@ -111,7 +111,7 @@ export async function exchangeCasTicket(jar, serviceUrl, { fetchImpl = globalThi
       });
     } catch (error) {
       throw new CliError('NETWORK_ERROR', `Failed to reach ${currentHost} during CAS ticket exchange.`, {
-        hint: 'Check your campus network or JNU VPN connection.',
+        hint: 'Check your network connection (some JNU services require the campus network).',
         cause: error
       });
     }

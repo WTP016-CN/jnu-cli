@@ -88,7 +88,7 @@ export async function withServiceSession(
         });
       } catch (cause) {
         throw new CliError('NETWORK_ERROR', `Request to ${host}${pathname} failed: ${cause?.message ?? cause}`, {
-          hint: `Check network access to ${host} (campus network or JNU VPN may be required), then retry once.`,
+          hint: `Check network access to ${host} (campus network access may be required), then retry once.`,
           cause
         });
       }

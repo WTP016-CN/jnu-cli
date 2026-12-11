@@ -1254,35 +1254,80 @@
       }
     ]
   },
-  "EHALL GET /student/services": {
-    "services": [
+  "EHALL POST /taskcenter/api/me/apps": {
+    "success": true,
+    "errno": 0,
+    "error": "Succeed.",
+    "total": 4,
+    "nextToken": null,
+    "entities": [
       {
-        "serviceId": "EH-001",
-        "name": "在校生在读证明申请",
-        "category": "学籍证明",
-        "department": "本科生院",
-        "url": "https://ehall.jnu.edu.cn/app/enrol-cert",
-        "description": "自助申请并下载中文/英文在读证明",
-        "studentVisible": true
-      },
-      {
-        "serviceId": "EH-002",
-        "name": "校园卡挂失与解挂",
-        "category": "生活服务",
+        "id": "32d716cb-126e-4bc9-af2c-13de8bfaeb83",
+        "code": "JNUYXSYZP",
+        "name": "暨南大学优秀摄影作品征集",
+        "uri": "https://ehall.jnu.edu.cn/infoplus/form/JNUYXSYZP/start",
+        "tags": "报名与征集,校园网及信息化服务",
+        "icon": "https://ehall.jnu.edu.cn/infoplus/file/app/32d716cb-126e-4bc9-af2c-13de8bfaeb83/icon",
+        "apiIcon": "https://ehall.jnu.edu.cn/infoplus/file/app/32d716cb-126e-4bc9-af2c-13de8bfaeb83/icon",
         "department": "网络与教育技术中心",
-        "url": "https://ehall.jnu.edu.cn/app/card-loss",
-        "description": "学生校园一卡通自助挂失",
-        "studentVisible": true
+        "description": null,
+        "rating": null,
+        "rated": null,
+        "visible": true,
+        "ready": true,
+        "release": true,
+        "favorite": false
       },
       {
-        "serviceId": "EH-999",
-        "name": "教职工财务报销",
-        "category": "财务管理",
-        "department": "财务处",
-        "url": "https://ehall.jnu.edu.cn/app/staff-reimburse",
-        "studentVisible": false
+        "id": "72f25da1-2ed0-4c39-9e72-ae4d0cbfb1e6",
+        "code": "PYXQXCDYY",
+        "name": "番禺校区场地预约",
+        "uri": "https://ehall.jnu.edu.cn/infoplus/form/PYXQXCDYY/start",
+        "tags": "番禺校区",
+        "icon": "https://ehall.jnu.edu.cn/infoplus/file/app/72f25da1-2ed0-4c39-9e72-ae4d0cbfb1e6/icon",
+        "apiIcon": "https://ehall.jnu.edu.cn/infoplus/file/app/72f25da1-2ed0-4c39-9e72-ae4d0cbfb1e6/icon",
+        "department": null,
+        "description": null,
+        "rating": 60,
+        "rated": 3,
+        "visible": true,
+        "ready": true,
+        "release": true,
+        "favorite": false
+      },
+      {
+        "id": "0ccca0b8-0870-43af-a1dc-013331f39911",
+        "code": "XZXX",
+        "name": "暨南大学校长信箱",
+        "uri": "https://ehall.jnu.edu.cn/infoplus/form/XZXX/start",
+        "tags": "党政办公室",
+        "icon": "https://ehall.jnu.edu.cn/infoplus/file/app/0ccca0b8-0870-43af-a1dc-013331f39911/icon",
+        "apiIcon": "https://ehall.jnu.edu.cn/infoplus/file/app/0ccca0b8-0870-43af-a1dc-013331f39911/icon",
+        "department": "党政办公室",
+        "description": null,
+        "rating": 76,
+        "rated": 27,
+        "visible": true,
+        "ready": true,
+        "release": true,
+        "favorite": false
+      },
+      {
+        "id": "mock-unreleased-001",
+        "code": "TESTUNREL",
+        "name": "内部测试流程",
+        "uri": "https://ehall.jnu.edu.cn/infoplus/form/TESTUNREL/start",
+        "tags": "测试实例",
+        "icon": null,
+        "department": null,
+        "description": null,
+        "visible": true,
+        "ready": true,
+        "release": false,
+        "favorite": false
       }
-    ]
+    ],
+    "type": null
   },
   "MYNET GET /app/customer/servicerecord/list": {
     "msg": "success",

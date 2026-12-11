@@ -16,7 +16,7 @@ export function notCaptured(module, hint) {
     'UPSTREAM_NOT_CAPTURED',
     `The real JNU interface for "${name}" has not been captured yet.`,
     {
-      hint: `${nextStep}${extra ? ` ${extra}` : ''} Do not bypass JNU unified authentication or WebVPN.`
+      hint: `${nextStep}${extra ? ` ${extra}` : ''} Do not bypass JNU unified authentication or campus-network access controls.`
     }
   );
 }

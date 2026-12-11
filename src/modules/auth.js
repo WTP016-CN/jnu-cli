@@ -254,6 +254,29 @@ async function waitForSession(context, page, { targetUrl = null, timeoutMs } = {
       } catch {
         // keep waiting
       }
+    } else if (targetHost === 'ehall.jnu.edu.cn' && currentHost === 'ehall.jnu.edu.cn') {
+      try {
+        const response = await context.request.post(
+          'https://ehall.jnu.edu.cn/taskcenter/api/me/apps',
+          {
+            headers: {
+              'X-Requested-With': 'XMLHttpRequest',
+              Accept: 'application/json',
+              Referer: 'https://ehall.jnu.edu.cn/taskcenter/workflow/index'
+            },
+            maxRedirects: 0,
+            timeout: 10000
+          }
+        );
+        if (response.ok()) {
+          const json = await response.json().catch(() => null);
+          if (json?.success === true && json?.errno === 0 && Array.isArray(json?.entities)) {
+            return 'authenticated';
+          }
+        }
+      } catch {
+        // keep waiting
+      }
     } else if (currentHost === targetHost) {
       const allCookies = await context.cookies().catch(() => []);
       if (hasHostSession(allCookies, targetHost, { exactHost: true })) {

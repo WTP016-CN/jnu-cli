@@ -63,7 +63,7 @@ test('notCaptured returns the deterministic JNU capture guard error', () => {
   assert.match(error.message, /real JNU interface for "course" has not been captured/i);
   assert.match(error.hint, /jnu-cli dev capture/);
   assert.match(error.hint, /jnu-cli dev import-har --file <path>/);
-  assert.match(error.hint, /Do not bypass JNU unified authentication or WebVPN/);
+  assert.match(error.hint, /Do not bypass JNU unified authentication or campus-network access controls/);
   assert.match(error.hint, /Use an authenticated recording/);
 });
 
@@ -161,8 +161,7 @@ test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', asyn
     ['duty', 'view'],
     ['jwxk', 'rounds'],
     ['jwxk', 'selected'],
-    ['jwxk', 'courses'],
-    ['ehall', 'services']
+    ['jwxk', 'courses']
   ]) {
     const res = await invoke(args, realEnv);
     assert.equal(res.code, 4, `${args.join(' ')} must exit 4 in uncaptured real mode`);
@@ -170,6 +169,7 @@ test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', asyn
   }
 
   for (const args of [
+    ['ehall', 'services'],
     ['fee', 'unpaid'],
     ['fee', 'paid'],
     ['fee', 'orders'],

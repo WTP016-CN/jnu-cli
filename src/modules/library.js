@@ -64,7 +64,7 @@ async function fetchOpacHtml(queryString) {
   } catch (error) {
     if (error instanceof CliError) throw error;
     throw new CliError('NETWORK_ERROR', `Failed to reach JNU Library OPAC (${url}): ${error.message}`, {
-      hint: 'Check campus network or VPN connectivity to library OPAC.',
+      hint: 'Check network connectivity to library OPAC (campus network access may be required).',
       cause: error
     });
   }

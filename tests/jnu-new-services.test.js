@@ -6,6 +6,7 @@ import { Writable } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { exitCodeFor } from '../src/lib/errors.js';
 import {
   computeFormatBits,
   computeVersionBits,
@@ -15,6 +16,7 @@ import {
   verifyRsBlocks
 } from '../src/lib/qrcode.js';
 import { run } from '../src/main.js';
+import { listEhallServices } from '../src/modules/ehall.js';
 import { parseDutyRosterHtml, parseDutyScheduleListHtml } from '../src/parsers/duty-parser.js';
 import { parseEhallServices } from '../src/parsers/ehall-parser.js';
 import { parseJwxkCourses, parseJwxkRounds } from '../src/parsers/jwxk-parser.js';
@@ -117,6 +119,49 @@ test('jwxk, ehall, and mynet parsers normalize payloads and enforce https *.jnu.
   assert.equal(services.length, 1);
   assert.equal(services[0].serviceId, 'S1');
 
+  const infoplusServices = parseEhallServices({
+    success: true,
+    errno: 0,
+    entities: [
+      {
+        id: 'app-1',
+        code: 'PYXQXCDYY',
+        name: '番禺校区场地预约',
+        uri: 'https://ehall.jnu.edu.cn/infoplus/form/PYXQXCDYY/start',
+        tags: '番禺校区,场地服务',
+        department: null,
+        rating: 60,
+        rated: 3,
+        visible: true,
+        ready: true,
+        release: true,
+        favorite: false
+      },
+      {
+        id: 'app-2',
+        code: 'UNREL',
+        name: '未发布测试',
+        uri: 'https://ehall.jnu.edu.cn/infoplus/form/UNREL/start',
+        visible: true,
+        ready: true,
+        release: false
+      },
+      {
+        id: 'app-3',
+        code: 'HIDDEN',
+        name: '隐藏流程',
+        visible: false,
+        ready: true,
+        release: true
+      }
+    ]
+  });
+  assert.equal(infoplusServices.length, 1);
+  assert.equal(infoplusServices[0].code, 'PYXQXCDYY');
+  assert.deepEqual(infoplusServices[0].tags, ['番禺校区', '场地服务']);
+  assert.equal(infoplusServices[0].url, 'https://ehall.jnu.edu.cn/infoplus/form/PYXQXCDYY/start');
+  assert.equal(infoplusServices[0].rating, 60);
+
   const status = parseMynetStatus({ account: '23000001', planName: '包月', status: '正常', expiresAt: '2099-12-31' });
   assert.equal(status.account, '23000001');
   assert.equal(status.daysRemaining > 0, true);
@@ -180,10 +225,17 @@ test('CLI contract: duty, jwxk, ehall, mynet, auth --service, and logged-out che
   assert.equal(courses.code, 0);
   assert.equal(courses.body.data.count, 1);
 
-  const services = await invoke(['ehall', 'services', '--search', '证明']);
+  const services = await invoke(['ehall', 'services', '--search', '场地']);
   assert.equal(services.code, 0);
+  assert.equal(services.body.data.total, 3);
   assert.equal(services.body.data.count, 1);
-  assert.equal(services.body.data.services[0].name, '在校生在读证明申请');
+  assert.equal(services.body.data.services[0].code, 'PYXQXCDYY');
+  assert.equal(services.body.data.services[0].name, '番禺校区场地预约');
+
+  const taggedServices = await invoke(['ehall', 'services', '--category', '信息化']);
+  assert.equal(taggedServices.code, 0);
+  assert.equal(taggedServices.body.data.count, 1);
+  assert.equal(taggedServices.body.data.services[0].code, 'JNUYXSYZP');
 
   const netStatus = await invoke(['mynet', 'status']);
   assert.equal(netStatus.code, 0);
@@ -236,4 +288,158 @@ test('CLI contract: duty, jwxk, ehall, mynet, auth --service, and logged-out che
   assert.equal(realPay.code, 3);
   assert.equal(realPay.body.error.code, 'LOGIN_REQUIRED');
   assert.equal(existsSync(realQrPath), false);
+});
+
+test('ehall services replays POST /taskcenter/api/me/apps via direct CAS exchange and maps errors', async () => {
+  const casState = {
+    cookies: [{ name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/', expires: -1 }]
+  };
+  const calls = [];
+  const replayFetch = async (url, init = {}) => {
+    const parsed = new URL(url);
+    calls.push({ method: init.method ?? 'GET', url: parsed.href, headers: init.headers ?? {} });
+
+    if (parsed.origin === 'https://ehall.jnu.edu.cn' && parsed.pathname === '/taskcenter/workflow/index') {
+      if (parsed.searchParams.has('ticket') || String(init.headers?.Cookie ?? '').includes('JSESSIONID=ehall-sess')) {
+        return new Response('<html>ehall</html>', {
+          status: 200,
+          headers: {
+            'content-type': 'text/html',
+            'set-cookie': 'JSESSIONID=ehall-sess; Path=/; HttpOnly'
+          }
+        });
+      }
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fehall.jnu.edu.cn%2Ftaskcenter%2Fworkflow%2Findex' }
+      });
+    }
+    if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://ehall.jnu.edu.cn/taskcenter/workflow/index?ticket=ST-ehall-mock' }
+      });
+    }
+    if (parsed.origin === 'https://ehall.jnu.edu.cn' && parsed.pathname === '/taskcenter/api/me/apps') {
+      return new Response(JSON.stringify({
+        success: true,
+        errno: 0,
+        error: 'Succeed.',
+        total: 3,
+        nextToken: null,
+        entities: [
+          {
+            id: 'app-1',
+            code: 'PYXQXCDYY',
+            name: '番禺校区场地预约',
+            uri: 'https://ehall.jnu.edu.cn/infoplus/form/PYXQXCDYY/start',
+            tags: '番禺校区',
+            department: null,
+            visible: true,
+            ready: true,
+            release: true,
+            favorite: false
+          },
+          {
+            id: 'app-2',
+            code: 'XZXX',
+            name: '暨南大学校长信箱',
+            uri: 'https://ehall.jnu.edu.cn/infoplus/form/XZXX/start',
+            tags: '党政办公室',
+            department: '党政办公室',
+            visible: true,
+            ready: true,
+            release: true,
+            favorite: false
+          },
+          {
+            id: 'app-3',
+            code: 'UNREL',
+            name: '未发布测试',
+            uri: 'https://ehall.jnu.edu.cn/infoplus/form/UNREL/start',
+            tags: '测试实例',
+            visible: true,
+            ready: true,
+            release: false
+          }
+        ]
+      }), { status: 200, headers: { 'content-type': 'application/json;charset=UTF-8' } });
+    }
+    return new Response('missing', { status: 404 });
+  };
+
+  const prevEnv = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+  try {
+    const res = await listEhallServices({
+      search: 'PYXQXCDYY',
+      raw: true,
+      state: casState,
+      fetchImpl: replayFetch,
+      persist: false
+    });
+    assert.equal(calls[0].url, 'https://ehall.jnu.edu.cn/taskcenter/workflow/index');
+    const appsCall = calls.find((c) => c.url === 'https://ehall.jnu.edu.cn/taskcenter/api/me/apps');
+    assert.equal(appsCall.method, 'POST');
+    assert.equal(appsCall.headers.Referer, 'https://ehall.jnu.edu.cn/taskcenter/workflow/index');
+    assert.equal(res.entryUrl, 'https://ehall.jnu.edu.cn/taskcenter/workflow/index');
+    assert.equal(res.total, 2);
+    assert.equal(res.totalMatched, 1);
+    assert.equal(res.count, 1);
+    assert.equal(res.services[0].name, '番禺校区场地预约');
+    assert.equal(res.raw.errno, 0);
+
+    await assert.rejects(
+      () => listEhallServices({
+        state: { cookies: [{ name: 'JSESSIONID', value: 'expired', domain: 'ehall.jnu.edu.cn', path: '/' }] },
+        fetchImpl: async () => new Response(null, { status: 302, headers: { location: 'https://icas.jnu.edu.cn/cas/login' } }),
+        persist: false
+      }),
+      (err) => err.code === 'LOGIN_REQUIRED' && exitCodeFor(err.code) === 3
+    );
+
+    await assert.rejects(
+      () => listEhallServices({
+        state: { cookies: [{ name: 'JSESSIONID', value: 'stale', domain: 'ehall.jnu.edu.cn', path: '/' }] },
+        fetchImpl: async () => new Response('', { status: 200 }),
+        persist: false
+      }),
+      (err) => err.code === 'LOGIN_REQUIRED' && exitCodeFor(err.code) === 3
+    );
+
+    await assert.rejects(
+      () => listEhallServices({
+        state: { cookies: [{ name: 'JSESSIONID', value: 'unauth', domain: 'ehall.jnu.edu.cn', path: '/' }] },
+        fetchImpl: async () => new Response(JSON.stringify({ success: false, errno: 401, error: 'Unauthorized' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        }),
+        persist: false
+      }),
+      (err) => err.code === 'LOGIN_REQUIRED' && exitCodeFor(err.code) === 3
+    );
+
+    await assert.rejects(
+      () => listEhallServices({
+        state: { cookies: [{ name: 'JSESSIONID', value: 'ok', domain: 'ehall.jnu.edu.cn', path: '/' }] },
+        fetchImpl: async () => new Response('too many', { status: 429 }),
+        persist: false
+      }),
+      (err) => err.code === 'RATE_LIMITED'
+    );
+
+    await assert.rejects(
+      () => listEhallServices({
+        state: { cookies: [{ name: 'JSESSIONID', value: 'ok', domain: 'ehall.jnu.edu.cn', path: '/' }] },
+        fetchImpl: async () => new Response(JSON.stringify({ success: false, errno: 500, error: 'backend busy' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        }),
+        persist: false
+      }),
+      (err) => err.code === 'UPSTREAM_ERROR' && err.message.includes('backend busy')
+    );
+  } finally {
+    if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;
+  }
 });

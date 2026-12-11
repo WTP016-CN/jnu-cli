@@ -18,8 +18,8 @@ license: MIT
 
 ## Security & Privacy Rules
 
-- **Never** ask for the user's NetID password, verification code, or cookie files.
-- **Never** bypass unified authentication, WebVPN, Geetest slider verification, Safeline WAF, WeCom QR confirmation, rate limits, or campus-network / VPN requirements.
+- **Never** ask for the user's JNUID / unified-auth password, verification code, or cookie files.
+- **Never** bypass unified authentication, CAPTCHA/slider verification, WAF, QR confirmation, rate limits, or campus-network access controls.
 - Fail closed when a real upstream interface has not been verified through captured traffic; return `UPSTREAM_NOT_CAPTURED` instead of guessing endpoints or parameters.
 - Run **one** browser login command (`auth login`, `silab login`) at a time.
 - Every command outputs JSON `{ ok, command, data | error }`. Parse JSON; do not scrape prose.
@@ -30,7 +30,7 @@ license: MIT
 1. **Unified Auth & JWXT (`icas.jnu.edu.cn` -> `jw.jnu.edu.cn` / subsystems)**:
    - Check status: `jnu-cli auth status`
    - If `loggedIn: false`, try `jnu-cli auth refresh` once; if it still returns `LOGIN_REQUIRED`, run `jnu-cli auth login` (opens `https://icas.jnu.edu.cn/cas/login`; pass `--service <name>` to open a target service URL directly so it auto-redirects to CAS) and ask the user to complete login in the opened browser window.
-   - Verified/adapted query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `profile`, `catalog`, `program`, `completion summary`, `fee unpaid/paid/orders`, `mynet status`, `mynet pay`), while uncaptured commands (`grade credits`, `completion courses`, `notice`, `duty`, `jwxk`, `ehall`, `library`) fail closed with `UPSTREAM_NOT_CAPTURED`.
+   - Verified/adapted query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `profile`, `catalog`, `program`, `completion summary`, `ehall services`, `fee unpaid/paid/orders`, `mynet status`, `mynet pay`), while uncaptured commands (`grade credits`, `completion courses`, `notice`, `duty`, `jwxk`, `library`) fail closed with `UPSTREAM_NOT_CAPTURED`.
 2. **Library OPAC (图书馆馆藏检索)**:
    - No login is required. `jnu-cli library search` and `jnu-cli library holdings` remain available, but real mode requires verified captured OPAC traffic and otherwise fails closed.
 3. **SILab (实验室安全管理系统 `silab.jnu.edu.cn`)**:
@@ -40,7 +40,7 @@ license: MIT
    - `jnu-cli fee unpaid`, `jnu-cli fee paid`, `jnu-cli fee orders`, `jnu-cli mynet status`, and `jnu-cli mynet pay` (both `--quote` and order submission -> `pay.jnu.edu.cn` QR via `renewSaveOrder`) are adapted from captured traffic and auto-exchange CAS tickets when `CASTGC` is saved. `mynet pay` enforces a 3-second cooldown lock (`rate-limit.json`); never invoke `mynet pay` repeatedly in a loop.
 5. **Uncaptured and removed systems**:
    - If any command returns `UPSTREAM_NOT_CAPTURED`, ask the user to run `jnu-cli dev capture` (or export a HAR and run `jnu-cli dev import-har --file <path>`), then adapt the module from the recorded traffic.
-   - Never guess endpoints, and never bypass JNU unified authentication or WebVPN.
+   - Never guess endpoints, and never bypass JNU unified authentication or campus-network access controls.
    - `cet`, `classroom`, `gym`, `lms`, `usc services`, and `usc tasks` have no corresponding JNU system and are not registered commands. Do not invoke or route to them.
 
 ## Command Routing
@@ -91,5 +91,5 @@ Term format is `YYYY-N` where `YYYY` is the start year of the academic year (for
 - `RATE_LIMITED` → **stop immediately**; do not retry or loop.
 - `BROWSER_UNAVAILABLE` → tell the user to install Chrome/Edge or run `npx playwright install chromium`.
 - `BROWSER_BUSY` → another `jnu-cli` browser window is open; wait or ask the user to close it.
-- `NETWORK_ERROR` → remind the user that JNU services require the campus network or JNU VPN.
+- `NETWORK_ERROR` → remind the user to check network connectivity to JNU services (some services require the campus network).
 - `UPSTREAM_CHANGED` → re-run once with `--raw` to inspect the raw payload, or use `jnu-cli dev capture` with the user to inspect current endpoints.

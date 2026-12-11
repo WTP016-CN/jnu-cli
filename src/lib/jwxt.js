@@ -129,7 +129,7 @@ export class JwxtClient {
       });
     } catch (cause) {
       throw new CliError('NETWORK_ERROR', `Request to ${url.pathname} failed: ${cause?.message ?? cause}`, {
-        hint: 'Check network access to jw.jnu.edu.cn (campus network or JNU VPN may be required), then retry once.',
+        hint: 'Check network access to jw.jnu.edu.cn (campus network access may be required), then retry once.',
         cause
       });
     }

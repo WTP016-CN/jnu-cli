@@ -20,7 +20,7 @@ export async function doctor({ offline = false } = {}) {
   const ready = checks.node.ok && checks.playwright.ok && (checks.network?.ok ?? true);
   const next = [];
   if (!checks.playwright.ok) next.push('Reinstall jnu-cli so the playwright dependency is available.');
-  if (checks.network && !checks.network.ok) next.push('Connect to the campus network or JNU VPN, then rerun `jnu-cli doctor`.');
+  if (checks.network && !checks.network.ok) next.push('Check your network connection (campus network access may be required), then rerun `jnu-cli doctor`.');
   if (!checks.session.ok) next.push('Run `jnu-cli auth login`.');
   return { ready, checks, next };
 }

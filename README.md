@@ -24,7 +24,7 @@
 
 ## 安装与快速开始
 
-环境要求：**Node.js >= 20**，本机已安装 Google Chrome 或 Microsoft Edge（或通过 Playwright 安装 Chromium），并处于校园网或已连接暨南大学 VPN。
+环境要求：**Node.js >= 20**，本机已安装 Google Chrome 或 Microsoft Edge（或通过 Playwright 安装 Chromium），并处于可访问暨南大学校园服务的网络环境（部分校内系统需连接校园网）。
 
 ### 1. 克隆并安装
 
@@ -93,7 +93,7 @@ jnu-cli auth status
 | 教务选课 | `jnu-cli jwxk rounds` | 需抓包：查询 `jwxk.jnu.edu.cn` 选课轮次（只读，严禁抢课/高频刷课，真实模式失败关闭） |
 | | `jnu-cli jwxk selected [--round-id ID]` | 需抓包：查询 `jwxk.jnu.edu.cn` 已选课程清单（只读，真实模式失败关闭） |
 | | `jnu-cli jwxk courses [--round-id ID] [--search 关键词] [--category 类别] [--campus 校区]` | 需抓包：查询 `jwxk.jnu.edu.cn` 可选课程清单（只读，真实模式失败关闭） |
-| 服务大厅 | `jnu-cli ehall services [--category 分类] [--search 关键词] [--limit 50]` | 需抓包：抓取网上服务大厅 `ehall.jnu.edu.cn` 学生界面展示的可办事项目清单（真实模式失败关闭） |
+| 服务大厅 | `jnu-cli ehall services [--category 分类] [--search 关键词] [--limit 50]` | 已按抓包适配（待真实验证）：查询网上服务大厅 `ehall.jnu.edu.cn` 学生界面展示的可办事项目清单（支持按分类/标签、关键词与条数筛选） |
 | 图书检索 | `jnu-cli library search --query 关键词 [--field any\|title\|author\|isbn\|callno] [--lang zh\|en] [--campus 校区]` | 需抓包：免登录检索暨南大学图书馆（`lib.jnu.edu.cn`）馆藏书目与馆藏分布（真实模式失败关闭） |
 | | `jnu-cli library holdings --doc 书目号 [--lang zh\|en] [--campus 校区] [--available]` | 需抓包：免登录查询指定书目的单册借阅状态与架位（真实模式失败关闭） |
 | 缴费系统 | `jnu-cli fee unpaid [--include-paid] [--page 1] [--limit 20]` | 已按抓包适配（待真实验证）：查询学生缴费系统 `cw.jnu.edu.cn/fee/PayList.html` 待缴账单（加 `--include-paid` 包含已缴项目，已脱敏 PII） |
@@ -181,8 +181,8 @@ User / AI Agent
 
 ## 安全与合规边界
 
-- **不碰密码**：CLI 从不读取或保存 NetID 账号密码。
-- **不绕过验证**：不绕过统一身份认证、WebVPN、极验（Geetest）滑块、企业微信扫码、访问频率限制或校园网/VPN 限制。
+- **不碰密码**：CLI 从不读取或保存统一身份认证（JNUID）账号密码。
+- **不绕过验证**：不绕过统一身份认证、验证码/滑块验证、扫码验证、访问频率限制或校园网访问限制。
 - **失败关闭**：真实接口未完成验证抓包时返回 `UPSTREAM_NOT_CAPTURED`，不会猜测路径或参数继续请求。
 - **只读与低频按需优先**：内置请求节流（`paceRequest`）与跨进程冷却锁（`enforceActionCooldown`），限制高频轮询、并发爬虫和自动重试循环。
 - **本地隔离**：Cookie 与录制文件仅保存在 `~/.jnu-cli/`，已在 `.gitignore` 中排除，请勿手动提交或分享。
