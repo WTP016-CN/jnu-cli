@@ -10,6 +10,8 @@
 
 > 本项目由暨大学生个人开发维护，非官方工具。问题反馈与功能建议欢迎提交 [Issue](https://github.com/WTP016-CN/jnu-cli/issues)。
 
+**根据[NoodleStormno/sysu-cli](https://github.com/NoodleStormno/sysu-cli)项目修改而来。**
+
 ---
 
 ## 核心特性
