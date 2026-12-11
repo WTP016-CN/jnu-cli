@@ -26,7 +26,7 @@ export async function paceRequest(bucket = 'default', minIntervalMs = 350) {
 
 /**
  * Cross-process cooldown guard persisted in ~/.jnu-cli/rate-limit.json
- * to prevent scripts or AI agents from invoking sensitive actions (like gym booking)
+ * to prevent scripts or AI agents from invoking sensitive actions (like campus network payment submission)
  * in high-frequency loops.
  */
 export async function enforceActionCooldown(actionKey, cooldownMs = 3000) {

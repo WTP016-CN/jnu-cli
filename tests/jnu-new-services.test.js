@@ -17,11 +17,20 @@ import {
 } from '../src/lib/qrcode.js';
 import { run } from '../src/main.js';
 import { listEhallServices } from '../src/modules/ehall.js';
+import { buildLibrarySearchBody, searchLibrary } from '../src/modules/library.js';
+import { getWebvpnStatus, listWebvpnResources } from '../src/modules/webvpn.js';
 import { parseDutyRosterHtml, parseDutyScheduleListHtml } from '../src/parsers/duty-parser.js';
 import { parseEhallServices } from '../src/parsers/ehall-parser.js';
 import { parseJwxkCourses, parseJwxkRounds } from '../src/parsers/jwxk-parser.js';
+import { parseLibrarySearchResponse } from '../src/parsers/library-parser.js';
 import { parseMynetPayment, parseMynetStatus, validatePaymentUrl } from '../src/parsers/mynet-parser.js';
 import { parseNoticeListHtml } from '../src/parsers/notice-parser.js';
+import {
+  parseWebvpnPortalGroups,
+  parseWebvpnStatus,
+  resolveWebvpnUrl,
+  sanitizeWebvpnRaw
+} from '../src/parsers/webvpn-parser.js';
 
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'jwxt.json');
 const tempHome = mkdtempSync(join(tmpdir(), 'jnu-cli-new-services-'));
@@ -202,6 +211,10 @@ test('CLI contract: duty, jwxk, ehall, mynet, auth --service, and logged-out che
   assert.equal(authSilab.code, 0);
   assert.equal(authSilab.body.data.entryUrl, 'https://silab.jnu.edu.cn');
 
+  const authWebvpn = await invoke(['auth', 'login', '--service', 'webvpn']);
+  assert.equal(authWebvpn.code, 0);
+  assert.equal(authWebvpn.body.data.entryUrl, 'https://webvpn.jnu.edu.cn/');
+
   const dutyList = await invoke(['duty', 'list']);
   assert.equal(dutyList.code, 0);
   assert.equal(dutyList.body.data.count, 2);
@@ -265,12 +278,35 @@ test('CLI contract: duty, jwxk, ehall, mynet, auth --service, and logged-out che
   assert.equal(existsSync(qrSvgPath), true);
   assert.match(readFileSync(qrSvgPath, 'utf8'), /<svg /);
 
+  const webvpnStatus = await invoke(['webvpn', 'status', '--raw']);
+  assert.equal(webvpnStatus.code, 0);
+  assert.equal(webvpnStatus.body.data.entryUrl, 'https://webvpn.jnu.edu.cn/');
+  assert.equal(webvpnStatus.body.data.title, '电子资源远程访问系统');
+  assert.equal(webvpnStatus.body.data.loggedIn, true);
+  assert.equal(webvpnStatus.body.data.userType, 'out');
+  assert.equal(webvpnStatus.body.data.selfAccess, false);
+  assert.equal(webvpnStatus.body.data.username, undefined);
+  assert.equal(webvpnStatus.body.data.raw.userInfo.username, '<redacted>');
+  assert.equal(webvpnStatus.body.data.raw.userInfo.vpnParam1, '<redacted>');
+
+  const webvpnResources = await invoke(['webvpn', 'resources', '--group', '图书馆', '--search', 'OPAC']);
+  assert.equal(webvpnResources.code, 0);
+  assert.equal(webvpnResources.body.data.total, 4);
+  assert.equal(webvpnResources.body.data.totalMatched, 1);
+  assert.equal(webvpnResources.body.data.count, 1);
+  assert.equal(webvpnResources.body.data.groups.length, 2);
+  assert.equal(webvpnResources.body.data.resources[0].name, 'OPAC馆藏书目检索');
+  assert.equal(webvpnResources.body.data.resources[0].host, 'libjz.jnu.edu.cn');
+  assert.match(webvpnResources.body.data.resources[0].vpnUrl, /^https:\/\/webvpn\.jnu\.edu\.cn\/https\//);
+
   for (const args of [
     ['notice', 'list'],
     ['duty', 'list'],
     ['jwxk', 'rounds'],
     ['ehall', 'services'],
     ['mynet', 'status'],
+    ['webvpn', 'status'],
+    ['webvpn', 'resources'],
     ['fee', 'unpaid'],
     ['fee', 'paid'],
     ['fee', 'orders']
@@ -438,6 +474,387 @@ test('ehall services replays POST /taskcenter/api/me/apps via direct CAS exchang
         persist: false
       }),
       (err) => err.code === 'UPSTREAM_ERROR' && err.message.includes('backend busy')
+    );
+  } finally {
+    if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;
+  }
+});
+
+test('webvpn parser validates redirect origin, normalizes portal groups, and redacts PII/secrets', () => {
+  assert.equal(
+    resolveWebvpnUrl('/https/777264/opac'),
+    'https://webvpn.jnu.edu.cn/https/777264/opac'
+  );
+  assert.throws(() => resolveWebvpnUrl('https://evil.example.com/phish'), { code: 'UPSTREAM_CHANGED' });
+
+  const status = parseWebvpnStatus(
+    { username: '2026000001', userType: 'out', selfAccess: false, canVisitConnection: false, canVisitProtocol: [] },
+    { data: { title: '电子资源远程访问系统', quick_access: false, show_quick_access: false }, success: true }
+  );
+  assert.equal(status.loggedIn, true);
+  assert.equal(status.title, '电子资源远程访问系统');
+  assert.equal(status.username, undefined);
+
+  const sanitized = sanitizeWebvpnRaw({ username: '2026000001', vpnParam1: 'secret', csrf: 'tok', ok: true });
+  assert.equal(sanitized.username, '<redacted>');
+  assert.equal(sanitized.vpnParam1, '<redacted>');
+  assert.equal(sanitized.csrf, '<redacted>');
+  assert.equal(sanitized.ok, true);
+
+  const parsed = parseWebvpnPortalGroups({
+    data: [
+      {
+        group: { id: 3, group_name: '图书馆', type: 'common' },
+        resource: [
+          {
+            id: 4,
+            group_id: 3,
+            resource_type: 'vpn',
+            name: '图书馆首页',
+            detail: 'lib.jnu.edu.cn',
+            url: 'https://lib.jnu.edu.cn/',
+            redirect: '/https/abc/'
+          }
+        ]
+      }
+    ],
+    noAllAccess: false
+  });
+  assert.equal(parsed.groups.length, 1);
+  assert.equal(parsed.groups[0].count, 1);
+  assert.equal(parsed.resources[0].vpnUrl, 'https://webvpn.jnu.edu.cn/https/abc/');
+});
+
+test('webvpn status & resources replay captured endpoints via direct CAS exchange and map errors', async () => {
+  const casState = {
+    cookies: [{ name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/', expires: -1 }]
+  };
+  const calls = [];
+  const replayFetch = async (url, init = {}) => {
+    const parsed = new URL(url);
+    calls.push({ method: init.method ?? 'GET', url: parsed.href, headers: init.headers ?? {} });
+
+    if (parsed.origin === 'https://webvpn.jnu.edu.cn' && parsed.pathname === '/') {
+      if (parsed.searchParams.has('ticket') || String(init.headers?.Cookie ?? '').includes('wengine_vpn_ticketwebvpn_jnu_edu_cn=sess')) {
+        return new Response('<html>webvpn</html>', {
+          status: 200,
+          headers: {
+            'content-type': 'text/html',
+            'set-cookie': 'wengine_vpn_ticketwebvpn_jnu_edu_cn=sess; Path=/; HttpOnly'
+          }
+        });
+      }
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fwebvpn.jnu.edu.cn%2F' }
+      });
+    }
+    if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://webvpn.jnu.edu.cn/?ticket=ST-webvpn-mock' }
+      });
+    }
+    if (parsed.origin === 'https://webvpn.jnu.edu.cn' && parsed.pathname === '/user/info') {
+      return new Response(JSON.stringify({
+        canVisitConnection: false,
+        canVisitProtocol: [],
+        initPassword: false,
+        selfAccess: false,
+        showFAQ: false,
+        userType: 'out',
+        username: '2026000001',
+        vpnParam1: 'wrdvpnisthebest!',
+        vpnParam2: 'wrdvpnisthebest!',
+        weekPassword: false
+      }), { status: 200, headers: { 'content-type': 'application/json; charset=UTF-8' } });
+    }
+    if (parsed.origin === 'https://webvpn.jnu.edu.cn' && parsed.pathname === '/config') {
+      return new Response(JSON.stringify({
+        data: {
+          title: '电子资源远程访问系统',
+          quick_access: false,
+          show_quick_access: false
+        },
+        success: true
+      }), { status: 200, headers: { 'content-type': 'application/json; charset=UTF-8' } });
+    }
+    if (parsed.origin === 'https://webvpn.jnu.edu.cn' && parsed.pathname === '/user/portal_groups') {
+      return new Response(JSON.stringify({
+        bastion: [],
+        data: [
+          {
+            id: 0,
+            group: { id: 3, group_name: '图书馆', type: 'common' },
+            resource: [
+              {
+                resource_type: 'vpn',
+                name: '图书馆首页',
+                detail: 'lib.jnu.edu.cn',
+                url: 'https://lib.jnu.edu.cn/',
+                redirect: '/https/77726476706e69737468656265737421fcfe43d22d3e7d1e7b0c9ce29b5b/',
+                id: 4,
+                group_id: 3,
+                logo: ''
+              }
+            ],
+            type: 'common'
+          },
+          {
+            id: 0,
+            group: { id: 2, group_name: '数据库', type: 'common' },
+            resource: [
+              {
+                resource_type: 'vpn',
+                name: '中国知网',
+                detail: 'www.cnki.net',
+                url: 'https://www.cnki.net',
+                redirect: '/https/77726476706e69737468656265737421e7e056d2243e635930068cb8/',
+                id: 1,
+                group_id: 2,
+                logo: ''
+              }
+            ],
+            type: 'common'
+          }
+        ],
+        noAllAccess: false
+      }), { status: 200, headers: { 'content-type': 'application/json; charset=UTF-8' } });
+    }
+    return new Response('missing', { status: 404 });
+  };
+
+  const prevEnv = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+  try {
+    const statusRes = await getWebvpnStatus({
+      raw: true,
+      state: casState,
+      fetchImpl: replayFetch,
+      persist: false
+    });
+    assert.equal(calls[0].url, 'https://webvpn.jnu.edu.cn/');
+    assert.equal(statusRes.loggedIn, true);
+    assert.equal(statusRes.title, '电子资源远程访问系统');
+    assert.equal(statusRes.userType, 'out');
+    assert.equal(statusRes.raw.userInfo.username, '<redacted>');
+    assert.equal(statusRes.raw.userInfo.vpnParam1, '<redacted>');
+
+    const listRes = await listWebvpnResources({
+      group: '2',
+      search: 'cnki',
+      state: casState,
+      fetchImpl: replayFetch,
+      persist: false
+    });
+    assert.equal(listRes.total, 2);
+    assert.equal(listRes.totalMatched, 1);
+    assert.equal(listRes.count, 1);
+    assert.equal(listRes.resources[0].name, '中国知网');
+    assert.equal(
+      listRes.resources[0].vpnUrl,
+      'https://webvpn.jnu.edu.cn/https/77726476706e69737468656265737421e7e056d2243e635930068cb8/'
+    );
+
+    await assert.rejects(
+      () => getWebvpnStatus({
+        state: { cookies: [{ name: 'wengine_vpn_ticketwebvpn_jnu_edu_cn', value: 'expired', domain: 'webvpn.jnu.edu.cn', path: '/' }] },
+        fetchImpl: async () => new Response(null, { status: 302, headers: { location: 'https://icas.jnu.edu.cn/cas/login' } }),
+        persist: false
+      }),
+      (err) => err.code === 'LOGIN_REQUIRED' && exitCodeFor(err.code) === 3
+    );
+
+    await assert.rejects(
+      () => getWebvpnStatus({
+        state: { cookies: [{ name: 'wengine_vpn_ticketwebvpn_jnu_edu_cn', value: 'empty', domain: 'webvpn.jnu.edu.cn', path: '/' }] },
+        fetchImpl: async () => new Response(JSON.stringify({ username: '' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        }),
+        persist: false
+      }),
+      (err) => err.code === 'LOGIN_REQUIRED' && exitCodeFor(err.code) === 3
+    );
+
+    await assert.rejects(
+      () => listWebvpnResources({
+        state: { cookies: [{ name: 'wengine_vpn_ticketwebvpn_jnu_edu_cn', value: 'ok', domain: 'webvpn.jnu.edu.cn', path: '/' }] },
+        fetchImpl: async () => new Response('too many', { status: 429 }),
+        persist: false
+      }),
+      (err) => err.code === 'RATE_LIMITED'
+    );
+  } finally {
+    if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;
+  }
+});
+
+test('library parser normalizes asset-search@4 records, campuses, sources, and rejects bad envelopes', () => {
+  const parsed = parseLibrarySearchResponse({
+    statusCode: 200,
+    succeeded: true,
+    errors: null,
+    data: {
+      took: 95,
+      filter4count: [
+        { key: '(medium_owner:"jnu@1")', doc_count: 12 },
+        { key: '(medium_owner:"jnu@2")', doc_count: 340 }
+      ],
+      hits: {
+        total: 352,
+        source: [
+          {
+            _id: 'doc-1',
+            doc_type: 1,
+            title: '<em>搜索</em>算法导论',
+            author: '作者A;作者B',
+            publisher: '机械工业出版社',
+            pub_year_display: 2024,
+            language: 'ZH',
+            isbn: '978-7-111-00001-0',
+            call_num: 'TP301/1',
+            medium_owner: 'jnu@1;jnu@2',
+            available_place: '本部四楼中文图书借阅区@jnu;华文学院图书馆流通图书@jnu',
+            sourceCollection: [
+              {
+                title: 'CNKI期刊',
+                provider: 'cnkijournal',
+                originalAddress: 'https://kns.cnki.net/mock',
+                rawUrl: 'https://lib.jnu.edu.cn/redirect?secret=1',
+                isOA: false,
+                isOwnerProvider: true
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+
+  assert.equal(parsed.totalHits, 352);
+  assert.deepEqual(parsed.counts, { paper: 12, electronic: 340 });
+  assert.equal(parsed.items.length, 1);
+  assert.equal(parsed.items[0].title, '搜索算法导论');
+  assert.deepEqual(parsed.items[0].authors, ['作者A', '作者B']);
+  assert.deepEqual(parsed.items[0].mediums, ['paper', 'electronic']);
+  assert.deepEqual(parsed.items[0].availablePlaces, ['本部四楼中文图书借阅区', '华文学院图书馆流通图书']);
+  assert.deepEqual(parsed.items[0].campuses, ['石牌校区', '华文校区']);
+  assert.equal(parsed.items[0].sources[0].url, 'https://kns.cnki.net/mock');
+  assert.equal(parsed.items[0].sources[0].rawUrl, undefined);
+
+  assert.throws(
+    () => parseLibrarySearchResponse({ statusCode: 500, succeeded: false, errors: 'gateway error' }),
+    (err) => err.code === 'UPSTREAM_ERROR' && err.message.includes('gateway error')
+  );
+  assert.throws(
+    () => parseLibrarySearchResponse({ statusCode: 200, succeeded: true, data: {} }),
+    { code: 'UPSTREAM_CHANGED' }
+  );
+});
+
+test('library search replays captured asset-search@4 endpoint without login and maps errors', async () => {
+  const capturedRequests = [];
+  const replayFetch = async (url, init = {}) => {
+    capturedRequests.push({
+      url,
+      method: init.method,
+      headers: init.headers,
+      body: JSON.parse(init.body)
+    });
+    return new Response(JSON.stringify({
+      statusCode: 200,
+      succeeded: true,
+      errors: null,
+      data: {
+        took: 80,
+        filter4count: [
+          { key: '(medium_owner:"jnu@1")', doc_count: 5 },
+          { key: '(medium_owner:"jnu@2")', doc_count: 20 }
+        ],
+        hits: {
+          total: 25,
+          source: [
+            {
+              _id: 'art-zh',
+              doc_type: 3,
+              title: '中文检索测试',
+              author: '张三',
+              journal_name: '计算机学报',
+              pub_year_display: 2026,
+              language: 'ZH',
+              medium_owner: 'jnu@2',
+              sourceCollection: []
+            },
+            {
+              _id: 'art-en',
+              doc_type: 3,
+              title: 'English Search Test',
+              author: 'Alice',
+              journal_name: 'IEEE Access',
+              pub_year_display: 2025,
+              language: 'EN',
+              medium_owner: 'jnu@2',
+              sourceCollection: []
+            }
+          ]
+        }
+      }
+    }), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  };
+
+  const prevEnv = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+  try {
+    const expectedBody = buildLibrarySearchBody({ keyword: '检索', fieldSymbol: 'T', page: 2, limit: 10 });
+    assert.equal(expectedBody.rule.ruleBody, 'T=@T_1_0_f');
+    assert.deepEqual(expectedBody.rule.ruleParameters, [{ key: '@T_1_0_f', value: '检索' }]);
+
+    const res = await searchLibrary({
+      query: '检索',
+      field: 'title',
+      lang: 'en',
+      page: 2,
+      limit: 10,
+      raw: true,
+      fetchImpl: replayFetch
+    });
+
+    assert.equal(capturedRequests.length, 1);
+    assert.equal(capturedRequests[0].url, 'https://lib.jnu.edu.cn/gateway/articlesearch/api/search/asset-search@4');
+    assert.equal(capturedRequests[0].method, 'POST');
+    assert.equal(capturedRequests[0].body.rule.ruleBody, 'T=@T_1_0_f');
+    assert.equal(capturedRequests[0].body.pageIndex, 2);
+    assert.equal(capturedRequests[0].body.pageSize, 10);
+    assert.equal(capturedRequests[0].body.requestAggsType, 1);
+
+    assert.equal(res.field, 'T');
+    assert.equal(res.page, 2);
+    assert.equal(res.limit, 10);
+    assert.equal(res.langFilter, 'en');
+    assert.equal(res.totalHits, 25);
+    assert.equal(res.count, 1);
+    assert.equal(res.items[0].docId, 'art-en');
+    assert.equal(res.raw.statusCode, 200);
+
+    await assert.rejects(
+      () => searchLibrary({ query: '检索', fetchImpl: async () => new Response('rate limit', { status: 429 }) }),
+      (err) => err.code === 'RATE_LIMITED'
+    );
+
+    await assert.rejects(
+      () => searchLibrary({ query: '检索', fetchImpl: async () => new Response('<html>oops</html>', { status: 200 }) }),
+      (err) => err.code === 'UPSTREAM_CHANGED'
+    );
+
+    await assert.rejects(
+      () => searchLibrary({
+        query: '检索',
+        fetchImpl: async () => {
+          throw new Error('ECONNREFUSED');
+        }
+      }),
+      (err) => err.code === 'NETWORK_ERROR'
     );
   } finally {
     if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;

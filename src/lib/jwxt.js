@@ -380,9 +380,6 @@ function createMockFetch() {
     if (target.pathname.startsWith('/jwapp/')) {
       paths.add(target.pathname.slice('/jwapp'.length));
     }
-    if (target.pathname.startsWith('/jwxt/')) {
-      paths.add(target.pathname.slice('/jwxt'.length));
-    }
     const method = (init.method ?? 'GET').toUpperCase();
     const search = target.searchParams.toString();
     const candidates = [...paths].flatMap((path) => [

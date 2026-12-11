@@ -12,6 +12,7 @@ export const SERVICE_TARGETS = Object.freeze({
   ehall: 'https://ehall.jnu.edu.cn/taskcenter/workflow/index',
   fee: 'https://cw.jnu.edu.cn/fee/PayList.html',
   mynet: 'https://mynet.jnu.edu.cn',
+  webvpn: 'https://webvpn.jnu.edu.cn/',
   notice: 'https://www.jnu.edu.cn/tz/list.psp',
   duty: 'https://www.jnu.edu.cn/2017sjgdwzbhz/list.psp'
 });

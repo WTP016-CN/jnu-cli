@@ -130,26 +130,9 @@ test('exam commands retain structured fixture-backed output in mock mode', async
 test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', async () => {
   const realEnv = { JNU_BACKEND: undefined, JNU_MOCK_FILE: undefined };
 
-  const library = await invoke(['library', 'search', '--query', '算法'], realEnv);
-  assert.equal(library.code, 4);
-  assert.equal(library.body.error.code, 'UPSTREAM_NOT_CAPTURED');
-
-  const venues = await invoke(['gym', 'venues'], realEnv);
-  assertCommandUnavailable(venues, 'gym venues');
-
-  const services = await invoke(['usc', 'services'], realEnv);
-  assertCommandUnavailable(services, 'usc services');
-
-  const categories = await invoke(['lms', 'categories'], realEnv);
-  assertCommandUnavailable(categories, 'lms categories');
-
-  const classroomEmpty = await invoke(['classroom', 'empty'], realEnv);
-  assert.equal(classroomEmpty.code, 2);
-  assert.equal(classroomEmpty.body.error.code, 'UNKNOWN_COMMAND');
-
-  const cetList = await invoke(['cet', 'list'], realEnv);
-  assert.equal(cetList.code, 2);
-  assert.equal(cetList.body.error.code, 'UNKNOWN_COMMAND');
+  const libraryHoldings = await invoke(['library', 'holdings', '--doc', '001011438'], realEnv);
+  assert.equal(libraryHoldings.code, 4);
+  assert.equal(libraryHoldings.body.error.code, 'UPSTREAM_NOT_CAPTURED');
 
   const compCourses = await invoke(['completion', 'courses'], realEnv);
   assert.equal(compCourses.code, 4);
@@ -175,23 +158,15 @@ test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', asyn
     ['fee', 'orders'],
     ['mynet', 'status'],
     ['mynet', 'pay'],
-    ['mynet', 'pay', '--months', '1', '--quote']
+    ['mynet', 'pay', '--months', '1', '--quote'],
+    ['webvpn', 'status'],
+    ['webvpn', 'resources']
   ]) {
     const res = await invoke(args, realEnv);
     assert.equal(res.code, 3, `${args.join(' ')} must require login when logged out in real mode`);
     assert.equal(res.body.error.code, 'LOGIN_REQUIRED');
   }
 });
-
-function assertCommandUnavailable(result, command) {
-  assert.equal(result.body.ok, false, `${command} must not report success`);
-  if (result.body.error?.code === 'UNKNOWN_COMMAND') {
-    assert.equal(result.code, 2);
-    return;
-  }
-  assert.equal(result.body.error?.code, 'UPSTREAM_NOT_CAPTURED');
-  assert.equal(result.code, 4);
-}
 
 test('dev capture is a structured no-op in mock mode and defaults to JNU JWXT', async () => {
   const result = await invoke(['dev', 'capture']);

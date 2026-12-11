@@ -832,108 +832,108 @@
       }
     }
   },
-  "OPAC func=find-b&find_code=WRD&request=%E7%AE%97%E6%B3%95%E5%AF%BC%E8%AE%BA&local_base=JNU01": "<div id=hitnum>记录 1 - 1 of 1</div><!-- filename: short-lcl-body--><!-- Z13-ISBN-ISSN (3100) = 978-7-111-40701-0\nDOC-NUMBER (3300) = 001011438\nZ05-BASE (3400) = JNU01\nTOTAL-NUMBER-OF-ITEMS (3500) = 5\nTOTAL-NUMBER-OF-LOANED-ITEM (3600) = 1\nQR (3900) = 番禺校区中文图书（3楼/4楼）  TP301.6/126.2 %0A石牌校区中文理科书库（夹层4楼）  TP301.6/126.2 %0A --><table class=items><tr><td class=col2><div class=itemtitle><a href='#'>算法导论</a></div><table><tr><td class=label1>作者：<td class=content>科尔曼<td class=label1>索书号：<td class=content>TP301.6/126.2<tr><td class=label1>出版社：<td class=content>机械工业出版社<td class=label>年份：<td class=content>2013</table></table>",
-  "OPAC func=item-global&doc_library=JNU01&doc_number=001011438": "<table><tr><td>详细</td><td></td><td>外借本</td><td>在架上</td><td></td><td>番禺校区流通</td><td>番禺校区中文图书（3楼/4楼）</td><td>TP301.6/126.2</td><td></td><td></td><td></td><td>A1801623</td></tr><tr><td>详细</td><td></td><td>外借本</td><td>20261104</td><td></td><td>石牌校区中文流通</td><td>石牌校区中文理科书库（夹层4楼）</td><td>TP301.6/126.2</td><td></td><td></td><td></td><td>A3297513</td></tr></table>",
-  "GYM GET /api/venuetype/all": [
-    {
-      "Identity": "c4f06a7d-bb6b-4a2f-9626-7bebfc4f09ae",
-      "Name": "南校园新体育馆羽毛球场（学生）",
-      "CampusName": "南校园",
-      "Description": "羽毛球场"
-    },
-    {
-      "Identity": "d5e17b8e-cc7c-4b3f-8737-8cfcfd5f10bf",
-      "Name": "东校园体育馆羽毛球场（学生）",
-      "CampusName": "东校园",
-      "Description": "羽毛球场"
-    }
-  ],
-  "GYM GET /api/venue/available-slots/range": [
-    {
-      "VenueId": "court-8",
-      "VenueName": "场地8",
-      "Timeslots": [
+  "LIB POST /gateway/articlesearch/api/search/asset-search@4": {
+    "statusCode": 200,
+    "succeeded": true,
+    "errors": null,
+    "extras": null,
+    "timestamp": 1796969582,
+    "data": {
+      "took": 120,
+      "highlightToken": "算法导论",
+      "filter4count": [
         {
-          "Date": "2026-10-26",
-          "Start": "20:00",
-          "End": "21:00",
-          "AvailableCapacity": 1,
-          "TotalCapacity": 1,
-          "Charge": 30
+          "key": "(medium_owner:\"jnu@1\")",
+          "doc_count": 1458
         },
         {
-          "Date": "2026-10-26",
-          "Start": "21:00",
-          "End": "22:00",
-          "AvailableCapacity": 0,
-          "TotalCapacity": 1,
-          "Charge": 30
+          "key": "(medium_owner:\"jnu@2\")",
+          "doc_count": 609174
         }
-      ]
+      ],
+      "hits": {
+        "total": 610632,
+        "source": [
+          {
+            "_id": "2031000001001",
+            "id": 2031000001001,
+            "doc_type": 1,
+            "type": 1,
+            "raw_type": "Book",
+            "title": "算法导论",
+            "title_alt": "Introduction to Algorithms",
+            "author": "科尔曼",
+            "publisher": "机械工业出版社",
+            "organ_cluster": "",
+            "pub_year_display": 2013,
+            "pub_date_display": "2013-01-01",
+            "language": "ZH",
+            "isbn": "978-7-111-40701-0",
+            "issn": "",
+            "doi": "",
+            "call_num": "TP301.6/126.2",
+            "clc_code": "TP301.6",
+            "keyword": "算法;数据结构",
+            "abstract": "计算机算法经典教材。",
+            "journal_core_mark": "",
+            "medium": "1",
+            "medium_owner": "jnu@1",
+            "available_place": "番禺校区借阅区@jnu;本部四楼中文图书借阅区@jnu",
+            "source_url": "",
+            "sourceCollection": []
+          },
+          {
+            "_id": "2031627565323",
+            "id": 2031627565323,
+            "doc_type": 3,
+            "type": 3,
+            "raw_type": "Journal article (JA)",
+            "title": "面向未知环境的多无人机自主目标搜索算法",
+            "title_alt": "Autonomous Multi-UAV Target Search Algorithm for Unknown Environments",
+            "author": "作者甲;作者乙",
+            "journal_name": "兵工学报",
+            "publisher": "示例出版社",
+            "organ_cluster": "示例大学",
+            "pub_year_display": 2026,
+            "pub_date_display": "2026-01-01",
+            "volume": "47",
+            "issue": "1",
+            "page_info": "18-31",
+            "language": "ZH",
+            "isbn": "",
+            "issn": "1000-1093",
+            "doi": "10.12382/bgxb.2025.0521",
+            "call_num": null,
+            "clc_code": "V279",
+            "keyword": "无人机集群;目标搜索",
+            "abstract": "提出一种多无人机协同目标搜索算法。",
+            "journal_core_mark": "CSCD;EI",
+            "medium": "2",
+            "medium_owner": "jnu@2;skrs@2",
+            "available_place": null,
+            "source_url": "https://qikan.cqvip.com/Qikan/Article/Detail?id=mock-1",
+            "sourceCollection": [
+              {
+                "title": "CNKI期刊",
+                "provider": "cnkijournal",
+                "originalAddress": "https://kns.cnki.net/kcms2/article/abstract?v=mock-1",
+                "isOA": false,
+                "isOwnerProvider": true
+              },
+              {
+                "title": "维普期刊",
+                "provider": "cqvipjournal",
+                "originalAddress": "https://qikan.cqvip.com/Qikan/Article/Detail?id=mock-1",
+                "isOA": true,
+                "isOwnerProvider": true
+              }
+            ]
+          }
+        ]
+      }
     }
-  ],
-  "GYM GET /api/Credit/Me": {
-    "Name": "张三",
-    "HostKey": "23000001",
-    "Credits": 120,
-    "CashWallet": 50
   },
-  "GYM GET /api/BookingRequestVenue": [
-    {
-      "Identity": "b1111111-2222-4333-8444-555555555555",
-      "BookingId": "sig.1700000000.null",
-      "Status": "Accepted",
-      "VenueId": "court-8",
-      "VenueName": "场地8",
-      "Description": "东校园体育馆羽毛球场（学生）",
-      "StartDateTime": "2026-10-26T12:00:00Z",
-      "EndDateTime": "2026-10-26T13:00:00Z",
-      "Charge": 30,
-      "IsCash": false,
-      "CreatedAt": "2026-10-23T14:00:00Z"
-    }
-  ],
-  "GYM POST /api/BookingRequestVenue": {
-    "Code": 200,
-    "Message": "Success",
-    "Result": {
-      "Status": "Accepted"
-    }
-  },
-  "GYM DELETE /api/BookingRequestVenue/b1111111-2222-4333-8444-555555555555": {
-    "ok": true,
-    "status": 204
-  },
-  "USC GET /gateway/api/searchServicePage": {
-    "code": 200,
-    "result": {
-      "total": 1,
-      "records": [
-        {
-          "id": "S101",
-          "serviceName": "学生宿舍水电费退费申请",
-          "deptName": "总务部",
-          "typeName": "总务后勤",
-          "serviceIntro": "办理毕业或退宿水电费结算"
-        }
-      ]
-    }
-  },
-  "USC GET /gateway/api/todolist": {
-    "code": 200,
-    "result": {
-      "total": 1,
-      "records": [
-        {
-          "id": "T01",
-          "title": "在读证明申请",
-          "statusName": "审批中",
-          "applyUserName": "张三",
-          "createTime": "2026-10-23 10:00:00"
-        }
-      ]
-    }
-  },
+  "OPAC func=item-global&doc_library=JNU01&doc_number=001011438": "<table><tr><td>详细</td><td></td><td>外借本</td><td>在架上</td><td></td><td>番禺校区流通</td><td>番禺校区中文图书（3楼/4楼）</td><td>TP301.6/126.2</td><td></td><td></td><td></td><td>A1801623</td></tr><tr><td>详细</td><td></td><td>外借本</td><td>20261104</td><td></td><td>石牌校区中文流通</td><td>石牌校区中文理科书库（夹层4楼）</td><td>TP301.6/126.2</td><td></td><td></td><td></td><td>A3297513</td></tr></table>",
   "FEE POST /fee/sf/Home/QueryFeeInfo?showPaid=false": {
     "extdata": true,
     "total": 1,
@@ -1432,47 +1432,97 @@
     "msg": "https://pay.jnu.edu.cn/static/checkout-counter/pay?pt_seq_id=MOCK-90000001",
     "code": 0
   },
-  "LMS GET /course/index.php": "<a href=\"https://lms.jnu.edu.cn/course/index.php?categoryid=56\">本科生课程</a><a href=\"https://lms.jnu.edu.cn/course/index.php?categoryid=57\">研究生课程</a>",
-  "LMS GET /course/search.php?search=Python": "<div class=\"coursebox\" data-courseid=\"1005033\"><div class=\"coursename\"><a href=\"https://lms.jnu.edu.cn/course/view.php?id=1005033\">Python程序设计</a></div></div>",
-  "LMS AJAX core_course_get_enrolled_courses_by_timeline_classification": {
-    "courses": [
-      {
-        "id": 59,
-        "fullname": "人工智能导论-2026-1",
-        "shortname": "AI-2026",
-        "coursecategory": "本科生课程",
-        "hasprogress": true,
-        "progress": 60,
-        "viewurl": "https://lms.jnu.edu.cn/course/view.php?id=59"
-      }
-    ]
+  "WEBVPN GET /user/info": {
+    "canVisitConnection": false,
+    "canVisitProtocol": [],
+    "initPassword": false,
+    "selfAccess": false,
+    "showFAQ": false,
+    "userType": "out",
+    "username": "2026000001",
+    "vpnParam1": "mockvpnparam1234",
+    "vpnParam2": "mockvpnparam1234",
+    "weekPassword": false
   },
-  "LMS AJAX core_calendar_get_action_events_by_timesort": {
-    "events": [
+  "WEBVPN GET /config": {
+    "data": {
+      "title": "电子资源远程访问系统",
+      "copyright": "<p><strong>暨南大学</strong></p>",
+      "quick_access": false,
+      "show_quick_access": false,
+      "show_recent": false,
+      "show_stat": false
+    },
+    "success": true
+  },
+  "WEBVPN GET /user/portal_groups": {
+    "bastion": [],
+    "data": [
       {
-        "id": 901,
-        "name": "第一章测验 到期",
-        "activityname": "第一章测验",
-        "activitystr": "测验将于此时间关闭",
-        "modulename": "quiz",
-        "instance": 196,
-        "timesort": 1793203200,
-        "overdue": false,
-        "course": {
-          "id": 59,
-          "fullname": "人工智能导论-2026-1"
+        "id": 0,
+        "group": {
+          "id": 3,
+          "group_name": "图书馆",
+          "type": "common"
         },
-        "action": {
-          "name": "现在去测验",
-          "actionable": true,
-          "url": "https://lms.jnu.edu.cn/mod/quiz/view.php?id=196"
-        }
+        "resource": [
+          {
+            "resource_type": "vpn",
+            "name": "图书馆首页",
+            "detail": "lib.jnu.edu.cn",
+            "url": "https://lib.jnu.edu.cn/",
+            "redirect": "/https/77726476706e69737468656265737421fcfe43d22d3e7d1e7b0c9ce29b5b/",
+            "id": 4,
+            "group_id": 3,
+            "logo": ""
+          },
+          {
+            "resource_type": "vpn",
+            "name": "OPAC馆藏书目检索",
+            "detail": "libjz.jnu.edu.cn",
+            "url": "https://libjz.jnu.edu.cn/opac/search",
+            "redirect": "/https/77726476706e69737468656265737421fcfe43963d7e625e6b468ca88d1b203b/opac/search",
+            "id": 143,
+            "group_id": 3,
+            "logo": ""
+          }
+        ],
+        "type": "common"
+      },
+      {
+        "id": 0,
+        "group": {
+          "id": 2,
+          "group_name": "数据库",
+          "type": "common"
+        },
+        "resource": [
+          {
+            "resource_type": "vpn",
+            "name": "中国知网",
+            "detail": "www.cnki.net",
+            "url": "https://www.cnki.net",
+            "redirect": "/https/77726476706e69737468656265737421e7e056d2243e635930068cb8/",
+            "id": 1,
+            "group_id": 2,
+            "logo": ""
+          },
+          {
+            "resource_type": "vpn",
+            "name": "IEEE Electronic Library",
+            "detail": "ieeexplore.ieee.org",
+            "url": "https://ieeexplore.ieee.org/Xplore/home.jsp",
+            "redirect": "/https/77726476706e69737468656265737421f9f244993f20645f6c0dc7a59d50267b1ab4a9/Xplore/home.jsp",
+            "id": 95,
+            "group_id": 2,
+            "logo": ""
+          }
+        ],
+        "type": "common"
       }
-    ]
+    ],
+    "noAllAccess": false
   },
-  "LMS GET /course/view.php?id=59": "<title>课程： 人工智能导论-2026-1</title><ul><li id=\"section-1\"><h3 class=\"sectionname\">第一章 绪论</h3><ul><li class=\"activity activity-wrapper fsresource modtype_fsresource hasinfo\" id=\"module-190\"><div class=\"activity-item\" data-activityname=\"1.1 导论视频课\"><a href=\"https://lms.jnu.edu.cn/mod/fsresource/view.php?id=190\"><span class=\"instancename\">1.1 导论视频课</span></a><div data-region=\"completion-info\"><div class=\"automatic-completion-conditions\" data-region=\"completionrequirements\"><span class=\"badge badge-pill badge-light\"><span class=\"font-weight-normal\">查看</span></span></div></div></div></li><li class=\"activity activity-wrapper quiz modtype_quiz hasinfo\" id=\"module-196\"><div class=\"activity-item\" data-activityname=\"第一章测验\"><a href=\"https://lms.jnu.edu.cn/mod/quiz/view.php?id=196\"><span class=\"instancename\">第一章测验</span></a><div data-region=\"completion-info\"><div class=\"automatic-completion-conditions\" data-region=\"completionrequirements\"><span class=\"badge badge-pill badge-light\"><span class=\"font-weight-normal\">获得及格分数</span></span></div></div></div></li></ul></li></ul>",
-  "LMS GET /mod/quiz/view.php?id=196": "<title>第一章测验</title><h2>第一章测验</h2><div id=\"intro\"><p>本测验共2题</p></div><a href=\"https://lms.jnu.edu.cn/mod/quiz/attempt.php?attempt=5001&amp;cmid=196\">继续上次答题</a>",
-  "LMS GET /mod/quiz/attempt.php?attempt=5001&cmid=196": "<title>第一章测验</title><div id=\"question-5001-1\" class=\"que multichoice deferredfeedback notyetanswered\"><div class=\"info\"><h3 class=\"no\">题目 <span class=\"qno\">1</span></h3><div class=\"state\">未回答</div><div class=\"grade\">满分1.00</div></div><div class=\"content\"><div class=\"formulation clearfix\"><div class=\"qtext\"><p>以下哪项属于监督学习算法？</p></div><div class=\"ablock\"><div class=\"answer\"><div class=\"r0\"><input type=\"radio\" name=\"q1\" value=\"0\" /><span class=\"answernumber\">a. </span><div><p>K-Means 聚类</p></div></div><div class=\"r1\"><input type=\"radio\" name=\"q1\" value=\"1\" checked=\"checked\" /><span class=\"answernumber\">b. </span><div><p>支持向量机 (SVM)</p></div></div></div></div></div></div></div><div id=\"question-5001-2\" class=\"que truefalse deferredfeedback notyetanswered\"><div class=\"info\"><h3 class=\"no\">题目 <span class=\"qno\">2</span></h3><div class=\"state\">未回答</div><div class=\"grade\">满分1.00</div></div><div class=\"content\"><div class=\"formulation clearfix\"><div class=\"qtext\"><p>梯度下降法一定能收敛到全局最优解。</p></div><div class=\"ablock\"><div class=\"answer\"><div class=\"r0\"><input type=\"radio\" name=\"q2\" value=\"1\" /><label>对</label></div><div class=\"r1\"><input type=\"radio\" name=\"q2\" value=\"0\" /><label>错</label></div></div></div></div></div></div>",
   "POST /jwapp/sys/funauthapp/api/changeAppRole/cjcx/20200716150916600.do": {
     "success": true
   },

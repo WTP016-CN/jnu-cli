@@ -117,50 +117,10 @@ export function parseJnuExamRows(rows, { term } = {}) {
 }
 
 /**
- * Parse exam rows: supports JNU `cxxsksap.do` flat rows as well as legacy grid cells.
+ * Parse JNU `cxxsksap.do` exam rows.
  */
 export function parseExamRows(rows, options = {}) {
-  if (!Array.isArray(rows)) return [];
-  const isLegacyGrid = rows.some(
-    (row) => row && typeof row === 'object' && row.timetable && typeof row.timetable === 'object'
-  );
-  return isLegacyGrid ? parseLegacyExamGridRows(rows, options) : parseJnuExamRows(rows, options);
-}
-
-function parseLegacyExamGridRows(rows, { term, examWeek } = {}) {
-  const entries = [];
-  rows.forEach((row, rowIndex) => {
-    const grid = row?.timetable;
-    if (!grid || typeof grid !== 'object') return;
-    const sectionLabel = String(row.dataNumber ?? rowIndex + 1);
-    for (const [weekdayKey, cells] of Object.entries(grid)) {
-      if (!Array.isArray(cells)) continue;
-      const weekday = Number(weekdayKey);
-      for (const cell of cells) {
-        if (!cell || typeof cell !== 'object' || cell.emptyFlag) continue;
-        const duration = Number(cell.duration);
-        const dateValue = cell.examDate ?? null;
-        const parsedDay = isoWeekdayFromDate(dateValue);
-        entries.push({
-          term: term ?? null,
-          examWeekId: examWeek?.examWeekId ?? null,
-          examWeekName: examWeek?.examWeekName ?? null,
-          courseName: cell.examSubjectName ?? cell.courseName ?? null,
-          examDate: dateValue,
-          examTime: cell.durationTime ?? cell.startTime ?? null,
-          durationMinutes: Number.isFinite(duration) && cell.duration !== '' ? duration : null,
-          location: cell.classroomNumber ?? null,
-          examStage: cell.examStage ?? null,
-          examMode: cell.examMode ?? null,
-          weekday: weekday >= 1 && weekday <= 7 ? weekday : parsedDay,
-          sectionLabel
-        });
-      }
-    }
-  });
-  return entries.sort((a, b) => String(a.examDate ?? '').localeCompare(String(b.examDate ?? ''))
-    || String(a.examTime ?? '').localeCompare(String(b.examTime ?? ''))
-    || String(a.courseName ?? '').localeCompare(String(b.courseName ?? ''), 'zh-CN'));
+  return parseJnuExamRows(rows, options);
 }
 
 function trimOrNull(value) {

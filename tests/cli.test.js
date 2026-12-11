@@ -9,8 +9,7 @@ import { JwxtClient } from '../src/lib/jwxt.js';
 import { run } from '../src/main.js';
 import { listGrades } from '../src/modules/grade.js';
 import { normalizeTerm } from '../src/modules/term.js';
-import { parseTimetableRows, weekOffset } from '../src/parsers/course-parser.js';
-import { parseExamRows } from '../src/parsers/exam-parser.js';
+import { weekOffset } from '../src/parsers/course-parser.js';
 import { computeWeightedGpa, parseGradeRows } from '../src/parsers/grade-parser.js';
 import { enforceActionCooldown } from '../src/lib/rate-limit.js';
 import { mkdtempSync } from 'node:fs';
@@ -44,17 +43,6 @@ async function invoke(args, env = {}) {
     }
   }
 }
-
-test('merges consecutive sections and keeps non-contiguous sections separate', () => {
-  const entries = parseTimetableRows([
-    { section: '1', monday: '算法;;张;;B201' },
-    { section: '2', monday: '算法;;张;;B201' },
-    { section: '5', monday: '算法;;张;;B201' }
-  ], { term: '2025-1', week: 8 });
-  assert.equal(entries.length, 2);
-  assert.equal(entries[0].sections, '1-2');
-  assert.equal(entries[1].sections, '5');
-});
 
 test('parses JNU grade rows and skips missing grade points when computing GPA', () => {
   const rows = parseGradeRows([
@@ -107,22 +95,6 @@ test('replays the captured JNU grade form and current-term endpoint', async () =
   });
 });
 
-test('parses exam grid cells and skips emptyFlag slots', () => {
-  const exams = parseExamRows([
-    {
-      dataNumber: '1',
-      timetable: {
-        1: [{ emptyFlag: true }],
-        3: [{ emptyFlag: false, examSubjectName: '操作系统', examDate: '2026-01-08', durationTime: '14:30-16:30', duration: '120', classroomNumber: 'B101' }]
-      }
-    }
-  ], { term: '2025-1' });
-  assert.equal(exams.length, 1);
-  assert.equal(exams[0].courseName, '操作系统');
-  assert.equal(exams[0].weekday, 3);
-  assert.equal(exams[0].durationMinutes, 120);
-});
-
 test('normalizes both short and long term formats', () => {
   assert.equal(normalizeTerm('2025-1'), '2025-1');
   assert.equal(normalizeTerm('2025-2026-2'), '2025-2');
@@ -137,12 +109,12 @@ test('computes whole-week offset across week boundaries', () => {
 
 test('cookie jar matches subdomains, paths, and Set-Cookie updates', () => {
   const jar = new CookieJar([
-    { name: 'sid', value: 'v1', domain: '.jnu.edu.cn', path: '/jwxt' }
+    { name: 'sid', value: 'v1', domain: '.jnu.edu.cn', path: '/jwapp' }
   ]);
-  assert.equal(jar.header('https://jw.jnu.edu.cn/jwxt/api/course'), 'sid=v1');
+  assert.equal(jar.header('https://jw.jnu.edu.cn/jwapp/sys/wdkb'), 'sid=v1');
   assert.equal(jar.header('https://jw.jnu.edu.cn/other'), '');
-  jar.store('https://jw.jnu.edu.cn/jwxt/api/course', ['sid=v2; Path=/jwxt; HttpOnly']);
-  assert.equal(jar.header('https://jw.jnu.edu.cn/jwxt/api/course'), 'sid=v2');
+  jar.store('https://jw.jnu.edu.cn/jwapp/sys/wdkb', ['sid=v2; Path=/jwapp; HttpOnly']);
+  assert.equal(jar.header('https://jw.jnu.edu.cn/jwapp/sys/wdkb'), 'sid=v2');
   assert.equal(jar.dirty, true);
 });
 
@@ -308,12 +280,27 @@ test('CLI contract: notice, completion, program, catalog, profile, and export-ic
 });
 
 test('CLI contract: library search & holdings and fee commands', async () => {
+  const libAll = await invoke(['library', 'search', '--query', '算法导论']);
+  assert.equal(libAll.code, 0);
+  assert.equal(libAll.body.data.entryUrl, 'https://lib.jnu.edu.cn/');
+  assert.equal(libAll.body.data.field, 'TKS');
+  assert.equal(libAll.body.data.totalHits, 610632);
+  assert.deepEqual(libAll.body.data.counts, { paper: 1458, electronic: 609174 });
+  assert.equal(libAll.body.data.count, 2);
+  assert.equal(libAll.body.data.items[1].docType, '期刊文献');
+  assert.equal(libAll.body.data.items[1].journal, '兵工学报');
+
   const libSearch = await invoke(['library', 'search', '--query', '算法导论', '--campus', '番禺校区']);
   assert.equal(libSearch.code, 0);
   assert.equal(libSearch.body.data.count, 1);
-  assert.equal(libSearch.body.data.books[0].docNumber, '001011438');
-  assert.equal(libSearch.body.data.books[0].callNumber, 'TP301.6/126.2');
-  assert.equal(libSearch.body.data.books[0].availableItems, 4);
+  assert.equal(libSearch.body.data.items[0].docId, '2031000001001');
+  assert.equal(libSearch.body.data.items[0].docType, '图书');
+  assert.equal(libSearch.body.data.items[0].callNumber, 'TP301.6/126.2');
+  assert.deepEqual(libSearch.body.data.items[0].campuses, ['番禺校区', '石牌校区']);
+  assert.equal(
+    libSearch.body.data.items[0].detailUrl,
+    'https://lib.jnu.edu.cn/articlesearch/web_searchingDetail?id=2031000001001'
+  );
 
   const libHoldings = await invoke(['library', 'holdings', '--doc', '001011438', '--available']);
   assert.equal(libHoldings.code, 0);

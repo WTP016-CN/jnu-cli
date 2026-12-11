@@ -277,6 +277,29 @@ async function waitForSession(context, page, { targetUrl = null, timeoutMs } = {
       } catch {
         // keep waiting
       }
+    } else if (targetHost === 'webvpn.jnu.edu.cn' && currentHost === 'webvpn.jnu.edu.cn') {
+      try {
+        const response = await context.request.get(
+          'https://webvpn.jnu.edu.cn/user/info',
+          {
+            headers: {
+              'X-Requested-With': 'XMLHttpRequest',
+              Accept: 'application/json',
+              Referer: 'https://webvpn.jnu.edu.cn/'
+            },
+            maxRedirects: 0,
+            timeout: 10000
+          }
+        );
+        if (response.ok()) {
+          const json = await response.json().catch(() => null);
+          if (typeof json?.username === 'string' && json.username.trim().length > 0) {
+            return 'authenticated';
+          }
+        }
+      } catch {
+        // keep waiting
+      }
     } else if (currentHost === targetHost) {
       const allCookies = await context.cookies().catch(() => []);
       if (hasHostSession(allCookies, targetHost, { exactHost: true })) {

@@ -24,6 +24,7 @@ import * as profile from './modules/profile.js';
 import * as program from './modules/program.js';
 import * as silab from './modules/silab.js';
 import { getTermInfo } from './modules/term.js';
+import * as webvpn from './modules/webvpn.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
@@ -310,12 +311,35 @@ const COMMANDS = {
     run: ({ options }) => withClient((client) => evaluation.listEvaluations(client, options), { apps: ['wspjyyapp'] })
   },
   'library search': {
-    summary: 'Search JNU Library OPAC catalog (title, author, call number, campus holdings) without login.',
+    summary: 'Search JNU Library unified discovery (lib.jnu.edu.cn 四海搜索: books, journals, papers, theses) without login.',
     options: {
       query: { type: 'string' },
-      field: { type: 'string', choices: ['any', 'title', 'author', 'isbn', 'subject', 'callno', 'publisher'] },
+      field: {
+        type: 'string',
+        choices: [
+          'any',
+          'title',
+          'keyword',
+          'subject',
+          'author',
+          'abstract',
+          'organ',
+          'series',
+          'journal',
+          'publisher',
+          'callno',
+          'discipline',
+          'doi',
+          'fund',
+          'issn',
+          'isbn'
+        ]
+      },
       lang: { type: 'string', choices: ['zh', 'en'] },
       campus: { type: 'string' },
+      page: { type: 'integer', min: 1, max: 1000 },
+      limit: { type: 'integer', min: 1, max: 100 },
+      raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
     run: ({ options }) => library.searchLibrary(options)
@@ -390,6 +414,25 @@ const COMMANDS = {
       json: { type: 'boolean' }
     },
     run: ({ options }) => mynet.createMynetPayment(options)
+  },
+  'webvpn status': {
+    summary: 'Query off-campus remote access system status and capabilities (webvpn.jnu.edu.cn).',
+    options: {
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => webvpn.getWebvpnStatus(options)
+  },
+  'webvpn resources': {
+    summary: 'List off-campus library and database resources available via webvpn.jnu.edu.cn.',
+    options: {
+      group: { type: 'string' },
+      search: { type: 'string' },
+      limit: { type: 'integer', min: 1, max: 500 },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => webvpn.listWebvpnResources(options)
   },
   'silab login': {
     summary: 'Open silab.jnu.edu.cn directly (auto-redirects to icas.jnu.edu.cn) and save session cookies.',
