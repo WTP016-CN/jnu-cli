@@ -14,7 +14,7 @@ export const SERVICE_TARGETS = Object.freeze({
   mynet: 'https://mynet.jnu.edu.cn',
   webvpn: 'https://webvpn.jnu.edu.cn/',
   notice: 'https://www.jnu.edu.cn/tz/list.psp',
-  duty: 'https://www.jnu.edu.cn/2017sjgdwzbhz/list.psp'
+  duty: 'https://webapi4.jnu.edu.cn/jqzb/'
 });
 
 export const SERVICE_NAMES = Object.freeze(Object.keys(SERVICE_TARGETS));
@@ -124,7 +124,11 @@ export async function exchangeCasTicket(jar, serviceUrl, { fetchImpl = globalThi
       if (!location) {
         return { ok: false, reason: 'missing-redirect-location', finalUrl: currentUrl };
       }
-      currentUrl = new URL(location, currentUrl).href;
+      const nextUrl = new URL(location, currentUrl);
+      if (parsedTarget.protocol === 'https:' && nextUrl.protocol === 'http:' && nextUrl.hostname.toLowerCase() === targetHostname) {
+        nextUrl.protocol = 'https:';
+      }
+      currentUrl = nextUrl.href;
       continue;
     }
 

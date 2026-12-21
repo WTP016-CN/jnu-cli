@@ -4,7 +4,7 @@
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-面向**暨南大学校园服务（统一身份认证 `icas.jnu.edu.cn`、本科教务 `jw.jnu.edu.cn`、选课 `jwxk.jnu.edu.cn`、网上服务大厅 `ehall.jnu.edu.cn`、校内通知与假期值班 `www.jnu.edu.cn`、学生缴费 `cw.jnu.edu.cn`、校园网 `mynet.jnu.edu.cn`、校外访问系统 `webvpn.jnu.edu.cn`、图书馆四海搜索 `lib.jnu.edu.cn` 与实验室安全 `silab.jnu.edu.cn`）**的 Agent-Friendly 命令行工具与 AI Skill。真实接口采用“先抓包、后适配”，未录制接口会失败关闭并返回 `UPSTREAM_NOT_CAPTURED`，不会猜测接口。
+面向**暨南大学校园服务（统一身份认证 `icas.jnu.edu.cn`、本科教务 `jw.jnu.edu.cn`、选课 `jwxk.jnu.edu.cn`、网上服务大厅 `ehall.jnu.edu.cn`、校内通知 `www.jnu.edu.cn`、假期值班表 `webapi4.jnu.edu.cn/jqzb/`、学生缴费 `cw.jnu.edu.cn`、校园网 `mynet.jnu.edu.cn`、校外访问系统 `webvpn.jnu.edu.cn`、图书馆四海搜索 `lib.jnu.edu.cn` 与实验室安全 `silab.jnu.edu.cn`）**的 Agent-Friendly 命令行工具与 AI Skill。真实接口采用“先抓包、后适配”，未录制接口会失败关闭并返回 `UPSTREAM_NOT_CAPTURED`，不会猜测接口。
 
 把常用教务查询封装成稳定命令和结构化 JSON 输出，供人类终端或 Codex、Claude Code、Cursor 等 AI Agent 直接调用。**不收集账号密码**，通过本机浏览器完成统一身份认证后复用会话。
 
@@ -80,9 +80,10 @@ jnu-cli auth status
 | 考试安排 | `jnu-cli exam weeks [--term YYYY-N]` | 已适配并验证：查询学期内设置的考试周 |
 | | `jnu-cli exam list [--term YYYY-N] [--type 类别] [--week-id ID]` | 已适配并验证：查询考试科目、日期、时间、时长与考场地点 |
 | | `jnu-cli exam deferred [--term YYYY-N] [--limit 20]` | 已按抓包适配（待真实验证）：查询缓考申请记录与申请开放配置 |
-| 校内通知 | `jnu-cli notice list [--department 部门] [--search 关键词] [--page 1] [--limit 20]` | 需抓包：抓取校内通知页面 `https://www.jnu.edu.cn/tz/list.psp`（需校内统一认证登录后打开，真实模式失败关闭） |
-| 假期值班 | `jnu-cli duty list [--search 关键词] [--page 1] [--limit 20]` | 需抓包：列出假期值班表公告 `https://www.jnu.edu.cn/2017sjgdwzbhz/list.psp`（需统一认证登录，真实模式失败关闭） |
-| | `jnu-cli duty view [--id ID] [--unit 机构] [--teacher 教师] [--search 关键词]` | 需抓包：提取指定值班表对应机构的值班教师、联络电话与值班地点（真实模式失败关闭） |
+| 校内通知 | `jnu-cli notice list [--department 部门或代码] [--search 关键词] [--page 1] [--limit 20]` | 已适配并验证：查询校内通知列表（`www.jnu.edu.cn/tz/list.psp` 及 52 个部门子栏目直达分页，需统一认证会话，保留置顶顺序并返回分页元数据） |
+| | `jnu-cli notice view [--id ID \| --url URL]` | 已适配并验证：读取指定校内通知的正文文本、附件下载链接与图片链接 |
+| 假期值班 | `jnu-cli duty list [--category 分类] [--search 关键词] [--available] [--page 1] [--limit 100]` | 已按抓包适配（待真实验证）：列出当前假期各单位值班表目录与上传状态（`webapi4.jnu.edu.cn/jqzb/`，加 `--available` 仅看已上传单位） |
+| | `jnu-cli duty view [--id 单位ID \| --unit 单位名称] [--teacher 姓名] [--date YYYY-MM-DD] [--search 关键词]` | 已按抓包适配（待真实验证）：查询指定单位的值班日期、值班人员、固话、手机号、值班地点、带班领导及单位备注 |
 | 毕业审核 | `jnu-cli completion summary [--culture-type ID]` | 已按抓包适配（待真实验证）：查询学业完成情况与课程组修读学分 |
 | | `jnu-cli completion courses [--category 代码] [--search 关键词]` | 需抓包：课程组明细接口尚未捕获（真实模式返回 `UPSTREAM_NOT_CAPTURED`） |
 | 培养方案 | `jnu-cli program view [--program-id ID] [--category 分组] [--search 关键词]` | 已按抓包适配（待真实验证）：查看个人或指定培养方案与课程表 |
@@ -106,7 +107,7 @@ jnu-cli auth status
 | | `jnu-cli webvpn resources [--group 分组] [--search 关键词] [--limit 50]` | 已按抓包适配（待真实验证）：列出 `webvpn.jnu.edu.cn` 提供的图书馆与学术数据库校外访问入口及远程访问链接 |
 | 实验室安全 | `jnu-cli silab login [--browser chrome\|edge\|chromium]` | 可用：直接打开 `silab.jnu.edu.cn`（自动跳转 `icas.jnu.edu.cn` 认证）并保存会话 Cookie |
 | | `jnu-cli silab status` | 可用：检查本地 SILab 会话是否已保存（不做网络探测） |
-| 开发工具 | `jnu-cli dev capture [--url URL \| --service <name>] [--include-html]` | 可用：直接打开目标网页录制 JSON XHR/fetch 响应（加 `--include-html` 可同时录制非认证页 `*.jnu.edu.cn` HTML 与 `3xx` 重定向目标 `redirectLocation`） |
+| 开发工具 | `jnu-cli dev capture [--url URL \| --service <name>] [--include-html]` | 可用：直接打开目标网页录制 JSON XHR/fetch 响应（加 `--include-html` 可同时录制非认证页 `*.jnu.edu.cn` HTML 与 `3xx` 重定向目标；`--service notice`/`duty` 自动开启 HTML 录制与 DOM 兜底） |
 | | `jnu-cli dev import-har --file <HAR> [--out <capture.json>] [--include-html]` | 可用：将浏览器导出的 HAR 转换为 capture JSON，可选 `--include-html` 提取非认证页 HTML 与 `3xx` 重定向 |
 
 > **学期参数格式**：`YYYY-N`（其中 `YYYY` 为学年起始年份，例如 `2026-1` 表示 2026–2027 学年第一学期；同样兼容 `2026-2027-1`）。省略 `--term` 时默认查询当前学期。
@@ -162,7 +163,7 @@ User / AI Agent
   -> Domain modules (auth / term / course / grade / exam / eval / notice / duty / jwxk / ehall / mynet / webvpn / fee / library / profile / catalog / program / completion / silab / doctor / dev)
   -> Pure parsers & helpers (src/parsers/*-parser.js, src/lib/cas.js, src/lib/qrcode.js)
   -> HTTP Clients + CookieJar (~/.jnu-cli/session.json)
-  -> JNU systems via icas.jnu.edu.cn SSO after verified capture (jw.jnu.edu.cn / jwxk.jnu.edu.cn / ehall.jnu.edu.cn / www.jnu.edu.cn / cw.jnu.edu.cn / mynet.jnu.edu.cn / webvpn.jnu.edu.cn / lib.jnu.edu.cn / silab.jnu.edu.cn)
+  -> JNU systems via icas.jnu.edu.cn SSO after verified capture (jw.jnu.edu.cn / jwxk.jnu.edu.cn / ehall.jnu.edu.cn / www.jnu.edu.cn / webapi4.jnu.edu.cn / cw.jnu.edu.cn / mynet.jnu.edu.cn / webvpn.jnu.edu.cn / lib.jnu.edu.cn / silab.jnu.edu.cn)
 ```
 
 完整返回格式与错误码说明见 [docs/cli-contract.md](docs/cli-contract.md)。

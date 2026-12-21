@@ -300,6 +300,44 @@ async function waitForSession(context, page, { targetUrl = null, timeoutMs } = {
       } catch {
         // keep waiting
       }
+    } else if (targetHost === 'www.jnu.edu.cn' && currentHost === 'www.jnu.edu.cn') {
+      try {
+        const response = await context.request.get(targetUrl, {
+          headers: { Accept: 'text/html,application/xhtml+xml' },
+          maxRedirects: 0,
+          timeout: 10000
+        });
+        if (response.status() === 200) {
+          const html = await response.text().catch(() => '');
+          if (
+            /webplus-list|xnReportContent|wp_news_w/i.test(html)
+            && !/<title\b[^>]*>[^<]*(?:统一身份认证|Central Authentication Service|CAS\b|用户登录|单点登录)[^<]*<\/title>/i.test(html)
+          ) {
+            return 'authenticated';
+          }
+        }
+      } catch {
+        // keep waiting
+      }
+    } else if (targetHost === 'webapi4.jnu.edu.cn' && currentHost === 'webapi4.jnu.edu.cn') {
+      try {
+        const response = await context.request.get('https://webapi4.jnu.edu.cn/jqzb/', {
+          headers: { Accept: 'text/html,application/xhtml+xml' },
+          maxRedirects: 0,
+          timeout: 10000
+        });
+        if (response.status() === 200) {
+          const html = await response.text().catch(() => '');
+          if (
+            /contentNav|getUnits\.php/i.test(html)
+            && !/<title\b[^>]*>[^<]*(?:统一身份认证|Central Authentication Service|CAS\b|用户登录|单点登录)[^<]*<\/title>/i.test(html)
+          ) {
+            return 'authenticated';
+          }
+        }
+      } catch {
+        // keep waiting
+      }
     } else if (currentHost === targetHost) {
       const allCookies = await context.cookies().catch(() => []);
       if (hasHostSession(allCookies, targetHost, { exactHost: true })) {

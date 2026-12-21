@@ -11,9 +11,8 @@ import { exitCodeFor, toErrorPayload } from '../src/lib/errors.js';
 import { JwxtClient } from '../src/lib/jwxt.js';
 import { notCaptured } from '../src/lib/not-captured.js';
 import { run } from '../src/main.js';
-import { recordResponse } from '../src/modules/dev.js';
+import { captureDomSnapshot, decodeTextBuffer, recordResponse } from '../src/modules/dev.js';
 import { creditSummary } from '../src/modules/grade.js';
-import { listNotices } from '../src/modules/notice.js';
 
 async function invoke(args, env = {}) {
   const previous = {};
@@ -81,8 +80,7 @@ test('uncaptured JWXT modules fail closed before touching fetch in real mode', a
   });
 
   for (const operation of [
-    () => creditSummary(client),
-    () => listNotices()
+    () => creditSummary(client)
   ]) {
     await assert.rejects(operation, (error) => {
       const payload = toErrorPayload(error);
@@ -139,9 +137,6 @@ test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', asyn
   assert.equal(compCourses.body.error.code, 'UPSTREAM_NOT_CAPTURED');
 
   for (const args of [
-    ['notice', 'list'],
-    ['duty', 'list'],
-    ['duty', 'view'],
     ['jwxk', 'rounds'],
     ['jwxk', 'selected'],
     ['jwxk', 'courses']
@@ -152,6 +147,10 @@ test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', asyn
   }
 
   for (const args of [
+    ['notice', 'list'],
+    ['notice', 'view', '--id', '2026/1023/c2619a100001'],
+    ['duty', 'list'],
+    ['duty', 'view', '--id', '157'],
     ['ehall', 'services'],
     ['fee', 'unpaid'],
     ['fee', 'paid'],
@@ -183,6 +182,28 @@ test('dev capture is a structured no-op in mock mode and defaults to JNU JWXT', 
   assert.equal(portalResult.code, 0);
   assert.equal(portalResult.body.data.startUrl, 'https://www.jnu.edu.cn/tz/list.psp');
   assert.equal(portalResult.body.data.includeHtml, true);
+
+  const autoNotice = await invoke(['dev', 'capture', '--service', 'notice']);
+  assert.equal(autoNotice.code, 0);
+  assert.equal(autoNotice.body.data.startUrl, 'https://www.jnu.edu.cn/tz/list.psp');
+  assert.equal(autoNotice.body.data.includeHtml, true);
+
+  const autoDuty = await invoke(['dev', 'capture', '--service', 'duty']);
+  assert.equal(autoDuty.code, 0);
+  assert.equal(autoDuty.body.data.startUrl, 'https://webapi4.jnu.edu.cn/jqzb/');
+  assert.equal(autoDuty.body.data.includeHtml, true);
+
+  const autoDutyUrl = await invoke(['dev', 'capture', '--url', 'https://webapi4.jnu.edu.cn/jqzb/']);
+  assert.equal(autoDutyUrl.code, 0);
+  assert.equal(autoDutyUrl.body.data.includeHtml, true);
+
+  const autoPortalUrl = await invoke(['dev', 'capture', '--url', 'https://www.jnu.edu.cn/tz/list.psp']);
+  assert.equal(autoPortalUrl.code, 0);
+  assert.equal(autoPortalUrl.body.data.includeHtml, true);
+
+  const autoOpacUrl = await invoke(['dev', 'capture', '--url', 'https://libjz.jnu.edu.cn/opac/search']);
+  assert.equal(autoOpacUrl.code, 0);
+  assert.equal(autoOpacUrl.body.data.includeHtml, true);
 
   const conflict = await invoke(['dev', 'capture', '--url', 'https://jw.jnu.edu.cn', '--service', 'notice']);
   assert.equal(conflict.code, 2);
@@ -667,7 +688,100 @@ test('dev capture and dev import-har support opt-in --include-html for non-auth 
   assert.equal(withFlag.body.data.includeHtml, true);
   assert.equal(withFlag.body.data.count, 1);
   const saved = JSON.parse(readFileSync(htmlOut, 'utf8'));
+  assert.equal(saved.includeHtml, true);
   assert.equal(saved.entries[0].url, 'https://www.jnu.edu.cn/2017sjgdwzbhz/list.psp');
+});
+
+test('dev capture handles 304 cached HTML, allHeaders fallback, GBK decoding, and DOM snapshot fallback', async () => {
+  const gbkBytes = Buffer.from([0x3c, 0x74, 0x69, 0x74, 0x6c, 0x65, 0x3e, 0xcd, 0xa8, 0xd6, 0xaa, 0x3c, 0x2f, 0x74, 0x69, 0x74, 0x6c, 0x65, 0x3e]);
+  assert.equal(decodeTextBuffer(gbkBytes, 'text/html; charset=gb2312'), '<title>通知</title>');
+  const metaGbkBytes = Buffer.concat([
+    Buffer.from('<meta charset="gbk">', 'latin1'),
+    gbkBytes
+  ]);
+  assert.equal(decodeTextBuffer(metaGbkBytes, 'text/html'), '<meta charset="gbk"><title>通知</title>');
+
+  const cached304 = await recordResponse({
+    url: () => 'https://www.jnu.edu.cn/tz/list.psp',
+    status: () => 304,
+    headers: () => ({}),
+    allHeaders: async () => ({ 'content-type': 'text/html; charset=gbk' }),
+    body: async () => gbkBytes,
+    request: () => ({
+      method: () => 'GET',
+      url: () => 'https://www.jnu.edu.cn/tz/list.psp',
+      resourceType: () => 'document',
+      headers: () => ({}),
+      postData: () => null
+    })
+  }, { includeHtml: true });
+  assert.equal(cached304.status, 304);
+  assert.equal(cached304.redirectLocation, undefined);
+  assert.equal(cached304.body, '<title>通知</title>');
+
+  const redirectViaAllHeaders = await recordResponse({
+    url: () => 'https://www.jnu.edu.cn/tz/list.psp',
+    status: () => 302,
+    headers: () => ({}),
+    allHeaders: async () => ({ location: 'https://icas.jnu.edu.cn/cas/login?ticket=ST-secret' }),
+    request: () => ({
+      method: () => 'GET',
+      url: () => 'https://www.jnu.edu.cn/tz/list.psp',
+      resourceType: () => 'document',
+      headers: () => ({}),
+      postData: () => null
+    })
+  }, { includeHtml: true });
+  assert.equal(redirectViaAllHeaders.status, 302);
+  assert.equal(redirectViaAllHeaders.redirectLocation, 'https://icas.jnu.edu.cn/cas/login?ticket=%3Credacted%3E');
+
+  const xmlXhr = await recordResponse({
+    url: () => 'https://www.jnu.edu.cn/_wp/notices.xml',
+    status: () => 200,
+    headers: () => ({ 'content-type': 'application/xml; charset=utf-8' }),
+    text: async () => '<items><item>校内通知</item></items>',
+    request: () => ({
+      method: () => 'GET',
+      url: () => 'https://www.jnu.edu.cn/_wp/notices.xml',
+      resourceType: () => 'xhr',
+      headers: () => ({}),
+      postData: () => null
+    })
+  }, { includeHtml: true });
+  assert.equal(xmlXhr.body, '<items><item>校内通知</item></items>');
+
+  const mockPage = ({ url, html, closed = false }) => ({
+    isClosed: () => closed,
+    url: () => url,
+    content: async () => html
+  });
+
+  const snap = await captureDomSnapshot(
+    mockPage({
+      url: 'https://www.jnu.edu.cn/tz/list.psp?token=secret',
+      html: '<html><input type="hidden" name="csrf" value="tok"><ul><li>测试通知</li></ul></html>'
+    }),
+    [{ resourceType: 'document', url: 'https://www.jnu.edu.cn/tz/list.psp?token=%3Credacted%3E', body: null, bodyUnavailable: true }]
+  );
+  assert.equal(snap.domSnapshot, true);
+  assert.equal(snap.url, 'https://www.jnu.edu.cn/tz/list.psp?token=%3Credacted%3E');
+  assert.match(snap.body, /value="<redacted>"/);
+  assert.match(snap.body, /测试通知/);
+
+  const skippedDuplicate = await captureDomSnapshot(
+    mockPage({ url: 'https://www.jnu.edu.cn/tz/list.psp', html: '<html>ok</html>' }),
+    [{ resourceType: 'document', url: 'https://www.jnu.edu.cn/tz/list.psp', body: '<html>raw</html>' }]
+  );
+  assert.equal(skippedDuplicate, null);
+
+  assert.equal(
+    await captureDomSnapshot(mockPage({ url: 'https://icas.jnu.edu.cn/cas/login', html: '<form/>' }), []),
+    null
+  );
+  assert.equal(
+    await captureDomSnapshot(mockPage({ url: 'https://evil.example.com/', html: '<html/>' }), []),
+    null
+  );
 });
 
 test('silab login/status use JNU naming and an isolated mock/real cookie state', async () => {

@@ -1,69 +1,292 @@
-import { invalidArgument } from '../lib/errors.js';
+import { CliError, invalidArgument } from '../lib/errors.js';
+import { withServiceSession } from '../lib/http-session.js';
 import { isMockMode, readMockRoute } from '../lib/mock.js';
-import { notCaptured } from '../lib/not-captured.js';
-import { DUTY_LIST_URL, parseDutyRosterHtml, parseDutyScheduleListHtml } from '../parsers/duty-parser.js';
+import {
+  DUTY_BASE_URL,
+  DUTY_LIST_URL,
+  DUTY_PORTAL_URL,
+  buildDutyUnitUrl,
+  parseDutyDirectoryHtml,
+  parseDutyUnitRosterHtml
+} from '../parsers/duty-parser.js';
 
-export { DUTY_LIST_URL };
+export const DUTY_HOST = 'webapi4.jnu.edu.cn';
+export { DUTY_BASE_URL, DUTY_LIST_URL, DUTY_PORTAL_URL };
 
-const NOT_CAPTURED_HINT = 'Open https://www.jnu.edu.cn/2017sjgdwzbhz/list.psp directly (which auto-redirects to unified auth) and capture the authenticated list and roster HTML pages with `dev capture --service duty --include-html`.';
+const LOGIN_HINT =
+  'Run `jnu-cli auth login --service duty` (opens https://webapi4.jnu.edu.cn/jqzb/ and redirects to JNU unified auth) and retry.';
 
-export async function listDutySchedules({ search, page = 1, limit = 20, raw = false } = {}) {
-  if (!isMockMode()) {
-    throw notCaptured('www.jnu.edu.cn/2017sjgdwzbhz/list.psp holiday duty roster', NOT_CAPTURED_HINT);
+export async function listDutySchedules({
+  category,
+  search,
+  available = false,
+  page = 1,
+  limit = 100,
+  raw = false,
+  state,
+  fetchImpl,
+  persist = true
+} = {}) {
+  let html;
+  let sourceUrl = DUTY_BASE_URL;
+
+  if (isMockMode()) {
+    const entry = await readMockRoute('DUTY GET /jqzb/', { loginHint: LOGIN_HINT });
+    html = typeof entry === 'string' ? entry : String(entry?.html ?? '');
+  } else {
+    const fetched = await withServiceSession(
+      {
+        host: DUTY_HOST,
+        entryUrl: DUTY_BASE_URL,
+        paceKey: 'duty',
+        paceMs: 400,
+        loginHint: LOGIN_HINT,
+        exactHostCookie: true,
+        emptyBodyMeansAuthExpired: true,
+        state,
+        fetchImpl,
+        persist
+      },
+      ({ requestHtml }) => requestHtml(DUTY_BASE_URL, { referer: DUTY_PORTAL_URL })
+    );
+    html = fetched.html;
+    sourceUrl = fetched.url;
   }
 
-  const html = await readMockRoute('PORTAL GET /2017sjgdwzbhz/list.psp', {
-    loginHint: `Open ${DUTY_LIST_URL} directly or run \`jnu-cli auth login\` first.`
-  });
-  const parsed = parseDutyScheduleListHtml(typeof html === 'string' ? html : String(html?.html ?? ''));
+  const parsed = parseDutyDirectoryHtml(html, { baseUrl: sourceUrl });
+  if (!isMockMode() && parsed.units.length === 0 && !/contentNav|getUnits\.php/i.test(html)) {
+    throw new CliError('UPSTREAM_CHANGED', 'webapi4.jnu.edu.cn/jqzb/ returned an unexpected HTML structure.', {
+      hint: 'Capture current traffic with `jnu-cli dev capture --service duty` and update the parser.'
+    });
+  }
 
+  const categoryFilter = category ? String(category).trim().toLowerCase() : null;
   const keyword = search ? String(search).trim().toLowerCase() : null;
-  const filtered = keyword
-    ? parsed.filter((item) => String(item.title ?? '').toLowerCase().includes(keyword))
-    : parsed;
+  const filtered = parsed.units.filter((item) => {
+    if (available && !item.hasData) return false;
+    if (categoryFilter && !String(item.category ?? '').toLowerCase().includes(categoryFilter)) return false;
+    if (keyword) {
+      const haystack = `${item.unit ?? ''} ${item.category ?? ''} ${item.unitId ?? ''}`.toLowerCase();
+      if (!haystack.includes(keyword)) return false;
+    }
+    return true;
+  });
 
   const offset = (page - 1) * limit;
   const sliced = filtered.slice(offset, offset + limit);
   return {
-    sourceUrl: DUTY_LIST_URL,
+    sourceUrl,
+    portalUrl: DUTY_PORTAL_URL,
+    title: parsed.title,
     page,
+    ...(category ? { category } : {}),
     ...(keyword ? { search } : {}),
+    ...(available ? { availableOnly: true } : {}),
+    categories: parsed.categories,
+    totalUnits: parsed.units.length,
+    availableUnits: parsed.units.filter((item) => item.hasData).length,
     totalMatched: filtered.length,
     count: sliced.length,
-    schedules: sliced,
+    units: sliced,
     ...(raw ? { raw: html } : {})
   };
 }
 
-export async function viewDutyRoster({ id, unit, teacher, search, limit = 100, raw = false } = {}) {
-  if (!isMockMode()) {
-    throw notCaptured('www.jnu.edu.cn/2017sjgdwzbhz/list.psp holiday duty roster', NOT_CAPTURED_HINT);
+export async function viewDutyRoster({
+  id,
+  unit,
+  teacher,
+  date,
+  search,
+  limit = 100,
+  raw = false,
+  state,
+  fetchImpl,
+  persist = true
+} = {}) {
+  const hasId = id !== undefined && id !== null && String(id).trim() !== '';
+  const hasUnit = unit !== undefined && unit !== null && String(unit).trim() !== '';
+
+  if (hasId && hasUnit) {
+    throw invalidArgument('Pass either --id <unitId> or --unit <name>, not both.', {
+      hint: 'Run `jnu-cli duty list --available` to look up unit IDs and names.'
+    });
+  }
+  if (!hasId && !hasUnit) {
+    throw invalidArgument('Provide --id <unitId> or --unit <name> to view a unit holiday duty roster.', {
+      hint: 'Run `jnu-cli duty list --available` to see units that have uploaded duty rosters.'
+    });
   }
 
-  const listHtml = await readMockRoute('PORTAL GET /2017sjgdwzbhz/list.psp', {
-    loginHint: `Open ${DUTY_LIST_URL} directly or run \`jnu-cli auth login\` first.`
-  });
-  const schedules = parseDutyScheduleListHtml(typeof listHtml === 'string' ? listHtml : String(listHtml?.html ?? ''));
-  const selected = id ? schedules.find((item) => item.id === id) : schedules[0];
-  const scheduleId = id ?? selected?.id;
-  if (!scheduleId) {
-    throw invalidArgument('No holiday duty schedule id could be resolved.');
+  let resolvedUnitId = null;
+  let detailUrl = null;
+  if (hasId) {
+    detailUrl = buildDutyUnitUrl(id);
+    resolvedUnitId = String(id).trim();
   }
 
-  const detailHtml = await readMockRoute(`PORTAL GET /2017sjgdwzbhz/detail/${scheduleId}`, {
-    loginHint: `Open ${DUTY_LIST_URL} directly or run \`jnu-cli auth login\` first.`
-  });
-  const parsed = parseDutyRosterHtml(typeof detailHtml === 'string' ? detailHtml : String(detailHtml?.html ?? ''));
+  let matchedUnit = null;
+  let holidayTitle = null;
+  let detailHtml = '';
 
-  const unitFilter = unit ? String(unit).trim().toLowerCase() : null;
+  const runLookup = async ({ fetchDirectory, fetchUnitHtml }) => {
+    if (!hasId) {
+      const dir = await fetchDirectory();
+      const directory = parseDutyDirectoryHtml(dir.html, { baseUrl: dir.url });
+      if (!isMockMode() && directory.units.length === 0 && !/contentNav|getUnits\.php/i.test(dir.html)) {
+        throw new CliError('UPSTREAM_CHANGED', 'webapi4.jnu.edu.cn/jqzb/ returned an unexpected HTML structure.', {
+          hint: 'Capture current traffic with `jnu-cli dev capture --service duty` and update the parser.'
+        });
+      }
+      holidayTitle = directory.title;
+      matchedUnit = resolveUnitFromDirectory(directory.units, unit);
+      if (!matchedUnit.hasData) {
+        return {
+          earlyResult: {
+            sourceUrl: dir.url,
+            portalUrl: DUTY_PORTAL_URL,
+            ...(holidayTitle ? { holidayTitle } : {}),
+            unitId: null,
+            unit: matchedUnit.unit,
+            ...(matchedUnit.category ? { category: matchedUnit.category } : {}),
+            hasData: false,
+            message: `${matchedUnit.unit}暂未上传本假期值班表。`,
+            totalMatched: 0,
+            count: 0,
+            entries: []
+          }
+        };
+      }
+      if (matchedUnit.isImageOnly || !matchedUnit.unitId) {
+        return {
+          earlyResult: {
+            sourceUrl: dir.url,
+            portalUrl: DUTY_PORTAL_URL,
+            ...(holidayTitle ? { holidayTitle } : {}),
+            unitId: null,
+            unit: matchedUnit.unit,
+            ...(matchedUnit.category ? { category: matchedUnit.category } : {}),
+            hasData: true,
+            isImageOnly: true,
+            imageUrl: new URL('image/all.png', DUTY_BASE_URL).href,
+            totalMatched: 0,
+            count: 0,
+            entries: []
+          }
+        };
+      }
+      resolvedUnitId = matchedUnit.unitId;
+      detailUrl = buildDutyUnitUrl(resolvedUnitId);
+    }
+
+    const detail = await fetchUnitHtml(detailUrl, resolvedUnitId);
+    detailHtml = detail.html;
+    detailUrl = detail.url;
+    return { earlyResult: null };
+  };
+
+  let outcome;
+  if (isMockMode()) {
+    outcome = await runLookup({
+      fetchDirectory: async () => {
+        const entry = await readMockRoute('DUTY GET /jqzb/', { loginHint: LOGIN_HINT });
+        return { html: typeof entry === 'string' ? entry : String(entry?.html ?? ''), url: DUTY_BASE_URL };
+      },
+      fetchUnitHtml: async (url, unitId) => {
+        const entry = await readMockRoute(`DUTY GET /jqzb/getUnits.php?unitId=${unitId}`, { loginHint: LOGIN_HINT });
+        return { html: typeof entry === 'string' ? entry : String(entry?.html ?? ''), url };
+      }
+    });
+  } else {
+    outcome = await withServiceSession(
+      {
+        host: DUTY_HOST,
+        entryUrl: DUTY_BASE_URL,
+        paceKey: 'duty',
+        paceMs: 400,
+        loginHint: LOGIN_HINT,
+        exactHostCookie: true,
+        emptyBodyMeansAuthExpired: false,
+        state,
+        fetchImpl,
+        persist
+      },
+      ({ requestHtml }) =>
+        runLookup({
+          fetchDirectory: async () => {
+            const res = await requestHtml(DUTY_BASE_URL, { referer: DUTY_PORTAL_URL });
+            if (res.html.trim() === '') {
+              throw new CliError('LOGIN_REQUIRED', `${DUTY_HOST} returned an empty directory response.`, {
+                hint: LOGIN_HINT
+              });
+            }
+            return res;
+          },
+          fetchUnitHtml: (url) =>
+            requestHtml(url, {
+              referer: DUTY_BASE_URL,
+              headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            })
+        })
+    );
+  }
+
+  if (outcome.earlyResult) {
+    return outcome.earlyResult;
+  }
+
+  if (detailHtml.trim() === '') {
+    return {
+      sourceUrl: detailUrl,
+      portalUrl: DUTY_PORTAL_URL,
+      ...(holidayTitle ? { holidayTitle } : {}),
+      unitId: resolvedUnitId,
+      unit: matchedUnit?.unit ?? null,
+      ...(matchedUnit?.category ? { category: matchedUnit.category } : {}),
+      hasData: false,
+      message: 'No holiday duty roster data was returned for this unitId.',
+      totalMatched: 0,
+      count: 0,
+      entries: [],
+      ...(raw ? { raw: detailHtml } : {})
+    };
+  }
+
+  const parsed = parseDutyUnitRosterHtml(detailHtml, {
+    unitId: resolvedUnitId,
+    fallbackUnit: matchedUnit?.unit ?? null
+  });
+  if (parsed.entries.length === 0 && !/<table\b|table_show/i.test(detailHtml)) {
+    throw new CliError('UPSTREAM_CHANGED', 'webapi4.jnu.edu.cn/jqzb/getUnits.php returned an unexpected HTML structure.', {
+      hint: 'Capture current traffic with `jnu-cli dev capture --service duty` and update the parser.'
+    });
+  }
+
   const teacherFilter = teacher ? String(teacher).trim().toLowerCase() : null;
+  const dateFilter = date ? String(date).trim() : null;
   const keyword = search ? String(search).trim().toLowerCase() : null;
 
-  const filtered = parsed.filter((entry) => {
-    if (unitFilter && !String(entry.unit ?? '').toLowerCase().includes(unitFilter)) return false;
-    if (teacherFilter && !String(entry.teacher ?? '').toLowerCase().includes(teacherFilter)) return false;
+  const filtered = parsed.entries.filter((entry) => {
+    if (teacherFilter) {
+      const people = `${entry.teacher ?? ''} ${entry.leader ?? ''}`.toLowerCase();
+      if (!people.includes(teacherFilter)) return false;
+    }
+    if (dateFilter && String(entry.date ?? '') !== dateFilter) return false;
     if (keyword) {
-      const haystack = `${entry.unit ?? ''} ${entry.date ?? ''} ${entry.teacher ?? ''} ${entry.phone ?? ''} ${entry.location ?? ''} ${entry.remark ?? ''}`.toLowerCase();
+      const haystack = [
+        entry.unit,
+        entry.date,
+        entry.teacher,
+        entry.phone,
+        entry.mobile,
+        entry.location,
+        entry.leader,
+        entry.leaderPhone,
+        entry.remark
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
       if (!haystack.includes(keyword)) return false;
     }
     return true;
@@ -71,16 +294,46 @@ export async function viewDutyRoster({ id, unit, teacher, search, limit = 100, r
 
   const sliced = filtered.slice(0, limit);
   return {
-    sourceUrl: DUTY_LIST_URL,
-    scheduleId,
-    ...(selected?.title ? { title: selected.title } : {}),
-    ...(selected?.url ? { detailUrl: selected.url } : {}),
-    ...(unit ? { unit } : {}),
+    sourceUrl: detailUrl,
+    portalUrl: DUTY_PORTAL_URL,
+    ...(holidayTitle ? { holidayTitle } : {}),
+    unitId: resolvedUnitId,
+    unit: parsed.unit,
+    ...(matchedUnit?.category ? { category: matchedUnit.category } : {}),
+    ...(parsed.title ? { title: parsed.title } : {}),
+    ...(parsed.unitRemark ? { unitRemark: parsed.unitRemark } : {}),
+    hasData: true,
     ...(teacher ? { teacher } : {}),
+    ...(date ? { date } : {}),
     ...(keyword ? { search } : {}),
     totalMatched: filtered.length,
     count: sliced.length,
     entries: sliced,
     ...(raw ? { raw: detailHtml } : {})
   };
+}
+
+function resolveUnitFromDirectory(units, query) {
+  const needle = String(query ?? '').trim().toLowerCase();
+  const exact = units.filter((item) => String(item.unit ?? '').trim().toLowerCase() === needle);
+  if (exact.length === 1) return exact[0];
+
+  const partial = units.filter((item) => String(item.unit ?? '').toLowerCase().includes(needle));
+  if (partial.length === 1) return partial[0];
+  if (partial.length === 0) {
+    throw invalidArgument(`No holiday duty unit matched "${query}".`, {
+      hint: 'Run `jnu-cli duty list` to see all available units.'
+    });
+  }
+  throw invalidArgument(
+    `Multiple holiday duty units (${partial.length}) matched "${query}". Pass a more exact --unit or use --id.`,
+    {
+      matches: partial.slice(0, 12).map((item) => ({
+        unitId: item.unitId,
+        unit: item.unit,
+        category: item.category,
+        hasData: item.hasData
+      }))
+    }
+  );
 }

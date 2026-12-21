@@ -151,6 +151,41 @@ test('hasCasSession, hasHostSession, and exchangeCasTicket manage direct-to-ICAS
   assert.equal(auth4Required.ok, false);
   assert.equal(auth4Required.reason, 'cas-login-required');
   assert.equal(auth4Required.finalUrl, 'https://auth4.jnu.edu.cn/cas_auth/public/casLogin?verifyID=mock');
+
+  const portalJar = new CookieJar([casCookie]);
+  const portalCalls = [];
+  const portalExchanged = await exchangeCasTicket(portalJar, 'https://www.jnu.edu.cn/tz/list.psp', {
+    fetchImpl: async (url) => {
+      portalCalls.push(String(url));
+      if (portalCalls.length === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=http%3A%2F%2Fwww.jnu.edu.cn%2Ftz%2Flist.psp' }
+        });
+      }
+      if (portalCalls.length === 2) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'http://www.jnu.edu.cn/tz/list.psp?ticket=ST-portal-mock' }
+        });
+      }
+      if (portalCalls.length === 3) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: 'http://www.jnu.edu.cn/tz/list.psp',
+            'set-cookie': 'JSESSIONID=portal-mock; Path=/; HttpOnly'
+          }
+        });
+      }
+      return new Response('<html><div class="xnReportContent"></div></html>', { status: 200 });
+    }
+  });
+  assert.equal(portalExchanged.ok, true);
+  assert.equal(portalExchanged.host, 'www.jnu.edu.cn');
+  assert.equal(portalCalls[2], 'https://www.jnu.edu.cn/tz/list.psp?ticket=ST-portal-mock');
+  assert.equal(portalCalls[3], 'https://www.jnu.edu.cn/tz/list.psp');
+  assert.equal(hasHostSession(portalJar.cookies, 'www.jnu.edu.cn', { exactHost: true }), true);
 });
 
 test('auth status reports icas-session-saved and exchanges CAS ticket when JWXT cookies are absent', async () => {

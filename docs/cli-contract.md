@@ -40,9 +40,9 @@ Every invocation prints a single JSON object to `stdout`. Diagnostic progress (s
 The command table distinguishes four availability states:
 
 - **Available**: `doctor`, `auth login`, `auth refresh`, `auth status`, `auth logout`, `silab login`, `silab status`, `dev capture`, and `dev import-har`.
-- **Verified adapted**: `term current`, `course list`, `course today`, `course export-ics`, `grade list`, `exam weeks`, and `exam list`.
-- **Adapted from captured JNU traffic (awaiting real-mode verification)**: `profile view`, `catalog search`, `program view`, `program search`, `completion summary`, `exam deferred`, `eval status`, `eval list`, `ehall services`, `fee unpaid`, `fee paid`, `fee orders`, `mynet status`, `mynet pay --quote`, `mynet pay` (order submission via `renewSaveOrder` -> `pay.jnu.edu.cn` QR), `webvpn status`, `webvpn resources`, and `library search`.
-- **Capture required**: `grade credits`, `completion courses`, `notice list`, `duty list`, `duty view`, `jwxk rounds`, `jwxk selected`, `jwxk courses` (read-only), and `library holdings` (`libjz.jnu.edu.cn/opac/search`) remain implemented, but real requests fail closed with `UPSTREAM_NOT_CAPTURED` until their JNU endpoints have been verified through captured traffic.
+- **Verified adapted**: `term current`, `course list`, `course today`, `course export-ics`, `grade list`, `exam weeks`, `exam list`, `notice list`, and `notice view`.
+- **Adapted from captured JNU traffic (awaiting real-mode verification)**: `profile view`, `catalog search`, `program view`, `program search`, `completion summary`, `exam deferred`, `eval status`, `eval list`, `duty list`, `duty view`, `ehall services`, `fee unpaid`, `fee paid`, `fee orders`, `mynet status`, `mynet pay --quote`, `mynet pay` (order submission via `renewSaveOrder` -> `pay.jnu.edu.cn` QR), `webvpn status`, `webvpn resources`, and `library search`.
+- **Capture required**: `grade credits`, `completion courses`, `jwxk rounds`, `jwxk selected`, `jwxk courses` (read-only), and `library holdings` (`libjz.jnu.edu.cn/opac/search`) remain implemented, but real requests fail closed with `UPSTREAM_NOT_CAPTURED` until their JNU endpoints have been verified through captured traffic.
 
 `UPSTREAM_NOT_CAPTURED` is a hard stop. Do not guess endpoints, parameters, or
 response shapes, and do not bypass JNU unified authentication,

@@ -1,6 +1,6 @@
 ---
 name: jnu-cli-skill
-description: Query and interact with Jinan University (JNU / 暨南大学) campus services via the local `jnu-cli` tool: unified auth (`icas.jnu.edu.cn`), academic services (`jw.jnu.edu.cn`, `jwxk.jnu.edu.cn`), service hall (`ehall.jnu.edu.cn`), portal notices & holiday duty schedules (`www.jnu.edu.cn`), student payment (`cw.jnu.edu.cn/fee/PayList.html`), campus network (`mynet.jnu.edu.cn`), off-campus electronic resource remote access (`webvpn.jnu.edu.cn`), library discovery & OPAC (`lib.jnu.edu.cn` / `libjz.jnu.edu.cn`), and laboratory safety (`silab.jnu.edu.cn`). Reuses browser login sessions without handling passwords and strictly prohibits high-frequency access.
+description: Query and interact with Jinan University (JNU / 暨南大学) campus services via the local `jnu-cli` tool: unified auth (`icas.jnu.edu.cn`), academic services (`jw.jnu.edu.cn`, `jwxk.jnu.edu.cn`), service hall (`ehall.jnu.edu.cn`), campus notices (`www.jnu.edu.cn`), holiday duty schedules (`webapi4.jnu.edu.cn/jqzb/`), student payment (`cw.jnu.edu.cn/fee/PayList.html`), campus network (`mynet.jnu.edu.cn`), off-campus electronic resource remote access (`webvpn.jnu.edu.cn`), library discovery & OPAC (`lib.jnu.edu.cn` / `libjz.jnu.edu.cn`), and laboratory safety (`silab.jnu.edu.cn`). Reuses browser login sessions without handling passwords and strictly prohibits high-frequency access.
 version: 0.3.0
 license: MIT
 ---
@@ -30,7 +30,7 @@ license: MIT
 1. **Unified Auth & JWXT (`icas.jnu.edu.cn` -> `jw.jnu.edu.cn` / subsystems)**:
    - Check status: `jnu-cli auth status`
    - If `loggedIn: false`, try `jnu-cli auth refresh` once; if it still returns `LOGIN_REQUIRED`, run `jnu-cli auth login` (opens `https://icas.jnu.edu.cn/cas/login`; pass `--service <name>` to open a target service URL directly so it auto-redirects to CAS) and ask the user to complete login in the opened browser window.
-   - Verified/adapted query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `profile`, `catalog`, `program`, `completion summary`, `ehall services`, `fee unpaid/paid/orders`, `mynet status`, `mynet pay`, `webvpn status`, `webvpn resources`, `library search`), while uncaptured commands (`grade credits`, `completion courses`, `notice`, `duty`, `jwxk`, `library holdings`) fail closed with `UPSTREAM_NOT_CAPTURED`.
+   - Verified/adapted query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `notice list`, `notice view`, `duty list`, `duty view`, `profile`, `catalog`, `program`, `completion summary`, `ehall services`, `fee unpaid/paid/orders`, `mynet status`, `mynet pay`, `webvpn status`, `webvpn resources`, `library search`), while uncaptured commands (`grade credits`, `completion courses`, `jwxk`, `library holdings`) fail closed with `UPSTREAM_NOT_CAPTURED`.
 2. **Library Discovery & OPAC (图书馆检索)**:
    - No login is required. `jnu-cli library search` uses the captured `lib.jnu.edu.cn`「四海搜索」unified discovery endpoint (`POST /gateway/articlesearch/api/search/asset-search@4`). `jnu-cli library holdings` (`libjz.jnu.edu.cn/opac/search`) still requires captured OPAC traffic and fails closed in real mode.
 3. **SILab (实验室安全管理系统 `silab.jnu.edu.cn`)**:
@@ -55,9 +55,10 @@ license: MIT
 | Available exam weeks in a term | `jnu-cli exam weeks [--term YYYY-N]` |
 | Exam schedule (all or filtered) | `jnu-cli exam list [--term YYYY-N] [--type "期末考试"\|"补考"\|"缓考"] [--week-id ID]` |
 | Deferred-exam applications (缓考申请) | `jnu-cli exam deferred [--term YYYY-N] [--limit 20]` |
-| Campus portal notices (需认证登录) | `jnu-cli notice list [--department 部门] [--search 关键词] [--page 1] [--limit 20]` |
-| Holiday duty schedule list (需认证登录) | `jnu-cli duty list [--search 关键词] [--page 1] [--limit 20]` |
-| Holiday duty teachers, phones, and locations | `jnu-cli duty view [--id ID] [--unit 机构] [--teacher 教师] [--search 关键词]` |
+| Campus portal notices list (需认证登录) | `jnu-cli notice list [--department 部门或代码] [--search 关键词] [--page 1] [--limit 20]` |
+| Read full campus notice content & attachments | `jnu-cli notice view [--id ID \| --url URL]` |
+| Holiday duty units & upload status (`webapi4.jnu.edu.cn/jqzb/`) | `jnu-cli duty list [--category 分类] [--search 关键词] [--available] [--page 1] [--limit 100]` |
+| Holiday duty roster (staff, phones, mobiles, locations, leaders) | `jnu-cli duty view [--id 单位ID \| --unit 单位名称] [--teacher 姓名] [--date YYYY-MM-DD] [--search 关键词]` |
 | Graduation credit completion audit | `jnu-cli completion summary [--culture-type ID]` / `jnu-cli completion courses [--category 代码] [--search 关键词]` *(course-detail view uncaptured; fails closed in real mode)* |
 | Personal training program (个人培养方案) | `jnu-cli program view [--program-id ID] [--category 分组] [--search 关键词]` |
 | Search university-wide training programs | `jnu-cli program search [--name 方案名] [--grade 年级] [--college 学院] [--major 专业] [--page 1] [--limit 20]` |

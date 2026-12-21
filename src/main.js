@@ -146,22 +146,34 @@ const COMMANDS = {
     run: ({ options }) => withClient((client) => exam.listDeferredExams(client, options), { apps: ['hksq'] })
   },
   'notice list': {
-    summary: 'List JNU campus notices from https://www.jnu.edu.cn/tz/list.psp (requires unified-auth login).',
+    summary: 'List JNU campus notices from www.jnu.edu.cn/tz/list.psp or a department column (requires unified-auth login).',
     options: {
       department: { type: 'string' },
       search: { type: 'string' },
-      page: { type: 'integer', min: 1 },
+      page: { type: 'integer', min: 1, max: 1000 },
       limit: { type: 'integer', min: 1, max: 200 },
       raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
     run: ({ options }) => notice.listNotices(options)
   },
-  'duty list': {
-    summary: 'List JNU holiday duty schedules from https://www.jnu.edu.cn/2017sjgdwzbhz/list.psp (requires unified-auth login).',
+  'notice view': {
+    summary: 'View full text, attachments, and image URLs for a JNU campus notice by --id or --url.',
     options: {
+      id: { type: 'string' },
+      url: { type: 'string' },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => notice.viewNotice(options)
+  },
+  'duty list': {
+    summary: 'List JNU holiday duty units and upload status from webapi4.jnu.edu.cn/jqzb/ (requires unified-auth login).',
+    options: {
+      category: { type: 'string' },
       search: { type: 'string' },
-      page: { type: 'integer', min: 1 },
+      available: { type: 'boolean' },
+      page: { type: 'integer', min: 1, max: 100 },
       limit: { type: 'integer', min: 1, max: 200 },
       raw: { type: 'boolean' },
       json: { type: 'boolean' }
@@ -169,11 +181,12 @@ const COMMANDS = {
     run: ({ options }) => duty.listDutySchedules(options)
   },
   'duty view': {
-    summary: 'View duty teachers, phone numbers, and locations for a holiday duty schedule.',
+    summary: 'View holiday duty roster (dates, staff, phones, mobiles, locations, leaders) for a unit by --id or --unit.',
     options: {
       id: { type: 'string' },
       unit: { type: 'string' },
       teacher: { type: 'string' },
+      date: { type: 'date' },
       search: { type: 'string' },
       limit: { type: 'integer', min: 1, max: 500 },
       raw: { type: 'boolean' },
@@ -453,7 +466,7 @@ const COMMANDS = {
     run: () => silab.status()
   },
   'dev capture': {
-    summary: 'Open a JNU site (or --service target URL directly) and record JSON traffic (add --include-html for JNU HTML pages).',
+    summary: 'Open a JNU site (or --service target URL directly) and record JSON traffic (add --include-html for JNU HTML pages; auto-enabled for notice/duty).',
     options: {
       url: { type: 'string' },
       service: { type: 'string', choices: SERVICE_NAMES },

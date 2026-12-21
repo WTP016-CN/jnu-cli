@@ -16,15 +16,30 @@ import {
   verifyRsBlocks
 } from '../src/lib/qrcode.js';
 import { run } from '../src/main.js';
+import { listDutySchedules, viewDutyRoster } from '../src/modules/duty.js';
 import { listEhallServices } from '../src/modules/ehall.js';
 import { buildLibrarySearchBody, searchLibrary } from '../src/modules/library.js';
+import { listNotices, viewNotice } from '../src/modules/notice.js';
 import { getWebvpnStatus, listWebvpnResources } from '../src/modules/webvpn.js';
-import { parseDutyRosterHtml, parseDutyScheduleListHtml } from '../src/parsers/duty-parser.js';
+import {
+  buildDutyUnitUrl,
+  parseDutyDirectoryHtml,
+  parseDutyRosterHtml,
+  parseDutyScheduleListHtml,
+  parseDutyUnitRosterHtml
+} from '../src/parsers/duty-parser.js';
 import { parseEhallServices } from '../src/parsers/ehall-parser.js';
 import { parseJwxkCourses, parseJwxkRounds } from '../src/parsers/jwxk-parser.js';
 import { parseLibrarySearchResponse } from '../src/parsers/library-parser.js';
 import { parseMynetPayment, parseMynetStatus, validatePaymentUrl } from '../src/parsers/mynet-parser.js';
-import { parseNoticeListHtml } from '../src/parsers/notice-parser.js';
+import {
+  buildNoticeListUrl,
+  parseNoticeDetailHtml,
+  parseNoticeListHtml,
+  parseNoticeListPage,
+  resolveNoticeDepartment,
+  resolveNoticeDetailTarget
+} from '../src/parsers/notice-parser.js';
 import {
   parseWebvpnPortalGroups,
   parseWebvpnStatus,
@@ -217,14 +232,33 @@ test('CLI contract: duty, jwxk, ehall, mynet, auth --service, and logged-out che
 
   const dutyList = await invoke(['duty', 'list']);
   assert.equal(dutyList.code, 0);
-  assert.equal(dutyList.body.data.count, 2);
-  assert.equal(dutyList.body.data.schedules[0].id, '2026-summer');
+  assert.equal(dutyList.body.data.sourceUrl, 'https://webapi4.jnu.edu.cn/jqzb/');
+  assert.equal(dutyList.body.data.title, '2027年元旦节各单位值班汇总');
+  assert.equal(dutyList.body.data.totalUnits, 4);
+  assert.equal(dutyList.body.data.availableUnits, 2);
+  assert.equal(dutyList.body.data.count, 4);
 
-  const dutyView = await invoke(['duty', 'view', '--unit', '本科生院']);
+  const dutyAvailable = await invoke(['duty', 'list', '--available']);
+  assert.equal(dutyAvailable.code, 0);
+  assert.equal(dutyAvailable.body.data.count, 2);
+  assert.equal(dutyAvailable.body.data.units[0].unitId, '157');
+  assert.equal(dutyAvailable.body.data.units[0].unit, '图书馆');
+
+  const dutyView = await invoke(['duty', 'view', '--unit', '图书馆']);
   assert.equal(dutyView.code, 0);
+  assert.equal(dutyView.body.data.unitId, '157');
+  assert.equal(dutyView.body.data.unitRemark, '假期开馆时间调整，请联系值班室');
   assert.equal(dutyView.body.data.count, 2);
   assert.equal(dutyView.body.data.entries[0].phone, '020-85220001');
-  assert.equal(dutyView.body.data.entries[1].location, '番禺校区行政楼108');
+  assert.equal(dutyView.body.data.entries[0].mobile, '13800000001');
+  assert.equal(dutyView.body.data.entries[0].leader, '林老师');
+  assert.equal(dutyView.body.data.entries[0].leaderPhone, '13800000002');
+  assert.equal(dutyView.body.data.entries[1].location, '番禺图书馆208');
+
+  const dutyPending = await invoke(['duty', 'view', '--unit', '本科生院']);
+  assert.equal(dutyPending.code, 0);
+  assert.equal(dutyPending.body.data.hasData, false);
+  assert.equal(dutyPending.body.data.count, 0);
 
   const rounds = await invoke(['jwxk', 'rounds']);
   assert.equal(rounds.code, 0);
@@ -855,6 +889,542 @@ test('library search replays captured asset-search@4 endpoint without login and 
         }
       }),
       (err) => err.code === 'NETWORK_ERROR'
+    );
+  } finally {
+    if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;
+  }
+});
+
+test('notice-parser handles real www.jnu.edu.cn table markup, nested anchors, pagination, and detail pages', () => {
+  const listHtml = `
+    <header><ul class="menuNav"><li><a href="/2026/0101/c1a1/page.htm">导航链接</a>2026-01-01</li></ul></header>
+    <div id="wp_news_w7">
+      <div class="xnReportContent table-responsive">
+        <table class="table table-striped">
+          <tbody>
+            <tr>
+              <td class="reportTitle">
+                <a href="/2026/1201/c2619a868115/page.htm">置顶通知：关于统一身份认证系统升级维护的通知</a>
+              </td>
+              <td class="unit"><a href="/_s85/wlyjyjszx/list.psp" title="网络与教育技术中心/网络安全工作部">网络与教育技术中心/网络安全工作部</a></td>
+              <td class="time">2026-12-01</td>
+              <td style="text-align:center;">(793)</td>
+            </tr>
+            <tr>
+              <td class="reportTitle">
+                <a href="/2026/1218/c6181a869500/page.htm"><a href='/2026/1218/c6181a869500/page.htm' title='关于申报2027-2028年度重点科研项目申报的通知'>关于申报2027-2028年度重点科研项目申报的...</a></a>
+              </td>
+              <!-- <td class="unit">社会科学研究处</td> -->
+              <td class="unit"><a href="/_s85/shkxyjc/list.psp" title="社会科学研究处">社会科学研究处</a></td>
+              <td class="time">2026-12-18</td>
+              <td>(648)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div id="wp_paging_w7">
+      <em class="per_count">30</em><em class="all_count">16758</em>
+      <a class="prev" href="/tz/list.htm">上一页</a>
+      <a class="next" href="/tz/list3.htm">下一页</a>
+      <em class="curr_page">2</em>/<em class="all_pages">559</em>
+    </div>
+  `;
+
+  const parsed = parseNoticeListPage(listHtml, { baseUrl: 'https://www.jnu.edu.cn/tz/list2.psp' });
+  assert.equal(parsed.notices.length, 2);
+  // Preserves server display order (pinned item first even with earlier date).
+  assert.equal(parsed.notices[0].id, '2026/1201/c2619a868115');
+  assert.equal(parsed.notices[0].departmentCode, 'wlyjyjszx');
+  assert.equal(parsed.notices[0].views, 793);
+  // Prefers untruncated title attribute over shorter/equal-length truncated "..." text.
+  assert.equal(parsed.notices[1].id, '2026/1218/c6181a869500');
+  assert.equal(parsed.notices[1].title, '关于申报2027-2028年度重点科研项目申报的通知');
+  assert.equal(parsed.notices[1].department, '社会科学研究处');
+  assert.equal(parsed.notices[1].departmentCode, 'shkxyjc');
+  assert.equal(parsed.notices[1].views, 648);
+  assert.deepEqual(parsed.pagination, {
+    page: 2,
+    pageSize: 30,
+    totalItems: 16758,
+    totalPages: 559,
+    hasPrev: true,
+    hasNext: true
+  });
+
+  const detailHtml = `
+    <html>
+      <head>
+        <title>暨南大学</title>
+        <script>function doPrint(){var sprnstr="<!--startprint-->";var eprnstr="<!--endprint-->";}</script>
+      </head>
+      <body>
+        <li class="home">
+          <a href="/main.htm">首页</a>
+          <a href="/xxntz/list.htm">新校内通知</a>
+          <a href="/shkxyjc/list.htm">社会科学研究处</a>
+        </li>
+        <div class="informationTitle"><h3 class="text-left"><span>关于统一身份认证及项目申报的通知</span></h3></div>
+        <div class="informationContent informationContent-6181">
+          <!--startprint-->
+          <p>各学院：</p>
+          <p>请通过 icas.jnu.edu.cn 统一身份认证登录系统完成填报。</p>
+          <p>
+            <img class="sudy-attachment-icon" src="/_ueditor/themes/default/images/icon_doc.gif" />
+            <a href="/_upload/article/files/ab/cd/guide.docx" title="附件1 申报指南.docx">附件1 申报指南.docx</a>
+          </p>
+          <p>
+            <img data-layer="photo" src="/_upload/article/images/ab/cd/shot.png" original-src="/_upload/article/images/ab/cd/shot_d.png" sudyfile-attr="{'title':'界面截图.png'}" />
+          </p>
+          <!--endprint-->
+        </div>
+        <img src="/_visitcount?siteId=85&amp;type=3&amp;articleId=869500" />
+      </body>
+    </html>
+  `;
+  const detail = parseNoticeDetailHtml(detailHtml, {
+    url: 'https://www.jnu.edu.cn/2026/1218/c6181a869500/page.psp'
+  });
+  assert.equal(detail.id, '2026/1218/c6181a869500');
+  assert.equal(detail.articleId, '869500');
+  assert.equal(detail.title, '关于统一身份认证及项目申报的通知');
+  assert.equal(detail.department, '社会科学研究处');
+  assert.equal(detail.departmentCode, 'shkxyjc');
+  assert.equal(detail.date, '2026-12-18');
+  assert.match(detail.content, /统一身份认证登录系统完成填报/);
+  assert.doesNotMatch(detail.content, /eprnstr/);
+  assert.deepEqual(detail.attachments, [
+    {
+      name: '附件1 申报指南.docx',
+      url: 'https://www.jnu.edu.cn/_upload/article/files/ab/cd/guide.docx'
+    }
+  ]);
+  assert.deepEqual(detail.images, [
+    {
+      title: '界面截图.png',
+      url: 'https://www.jnu.edu.cn/_upload/article/images/ab/cd/shot_d.png'
+    }
+  ]);
+
+  assert.equal(resolveNoticeDepartment('教务处')?.code, 'jwc');
+  assert.equal(resolveNoticeDepartment('JWC')?.code, 'jwc');
+  assert.equal(resolveNoticeDepartment('保卫处')?.code, 'bwc');
+  assert.equal(resolveNoticeDepartment('办公室'), null);
+  assert.equal(buildNoticeListUrl({ departmentCode: 'jwc', page: 2 }), 'https://www.jnu.edu.cn/jwc/list2.psp');
+
+  assert.deepEqual(resolveNoticeDetailTarget({ id: '2026/1218/c6181a869500' }), {
+    id: '2026/1218/c6181a869500',
+    fetchUrl: 'https://www.jnu.edu.cn/2026/1218/c6181a869500/page.psp',
+    pathname: '/2026/1218/c6181a869500/page.psp'
+  });
+  assert.equal(
+    resolveNoticeDetailTarget({ url: 'https://www.jnu.edu.cn/2026/1218/c6181a869500/page.htm' }).fetchUrl,
+    'https://www.jnu.edu.cn/2026/1218/c6181a869500/page.psp'
+  );
+  assert.throws(() => resolveNoticeDetailTarget({}), (err) => err.code === 'INVALID_ARGUMENT');
+  assert.throws(
+    () => resolveNoticeDetailTarget({ id: '2026/1218/c6181a869500', url: 'https://www.jnu.edu.cn/2026/1218/c6181a869500/page.psp' }),
+    (err) => err.code === 'INVALID_ARGUMENT'
+  );
+  assert.throws(
+    () => resolveNoticeDetailTarget({ url: 'https://evil.example.com/2026/1218/c6181a869500/page.psp' }),
+    (err) => err.code === 'INVALID_ARGUMENT'
+  );
+  assert.throws(
+    () => resolveNoticeDetailTarget({ id: '../etc/passwd' }),
+    (err) => err.code === 'INVALID_ARGUMENT'
+  );
+  assert.throws(
+    () => resolveNoticeDetailTarget({ url: 'https://www.jnu.edu.cn/tz/list.psp' }),
+    (err) => err.code === 'INVALID_ARGUMENT'
+  );
+});
+
+test('notice list and notice view real-mode replay handles CAS HTTPS upgrade, department routes, and errors', async () => {
+  const prevEnv = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+
+  const listHtml = `
+    <div id="wp_news_w7"><div class="xnReportContent"><table><tbody>
+      <tr>
+        <td class="reportTitle"><a href="/2026/1217/c2619a869159/page.htm">关于统一身份认证系统演练的通知</a></td>
+        <td class="unit"><a href="/_s85/jwc/list.psp" title="教务处">教务处</a></td>
+        <td class="time">2026-12-17</td>
+        <td>(120)</td>
+      </tr>
+    </tbody></table></div></div>
+    <div id="wp_paging_w7"><em class="per_count">30</em><em class="all_count">30</em><em class="curr_page">1</em>/<em class="all_pages">1</em></div>
+  `;
+  const detailHtml = `
+    <html><head><title>暨南大学</title></head><body>
+      <div class="informationTitle"><h3><span>关于统一身份认证系统演练的通知</span></h3></div>
+      <div class="informationContent"><!--startprint--><p>请通过 icas.jnu.edu.cn 统一身份认证核对信息。</p><!--endprint--></div>
+    </body></html>
+  `;
+
+  try {
+    // 1. Auto CAS ticket exchange from CASTGC with http://www.jnu.edu.cn -> https:// upgrade.
+    const casRequests = [];
+    const casFetch = async (url) => {
+      casRequests.push(String(url));
+      if (casRequests.length === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=http%3A%2F%2Fwww.jnu.edu.cn%2Ftz%2Flist.psp' }
+        });
+      }
+      if (casRequests.length === 2) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'http://www.jnu.edu.cn/tz/list.psp?ticket=ST-notice-1' }
+        });
+      }
+      if (casRequests.length === 3) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: 'http://www.jnu.edu.cn/tz/list.psp',
+            'set-cookie': 'JSESSIONID=portal-ok; Path=/; HttpOnly'
+          }
+        });
+      }
+      if (casRequests.length === 4) {
+        return new Response(listHtml, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8' } });
+      }
+      return new Response(listHtml, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8' } });
+    };
+
+    const deptResult = await listNotices({
+      department: '教务处',
+      page: 2,
+      state: {
+        cookies: [{ name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 }]
+      },
+      fetchImpl: casFetch,
+      persist: false
+    });
+    assert.equal(casRequests[2], 'https://www.jnu.edu.cn/tz/list.psp?ticket=ST-notice-1');
+    assert.equal(casRequests[3], 'https://www.jnu.edu.cn/tz/list.psp');
+    assert.equal(casRequests[4], 'https://www.jnu.edu.cn/jwc/list2.psp');
+    assert.equal(deptResult.resolvedDepartment.code, 'jwc');
+    assert.equal(deptResult.count, 1);
+    // Notice mentioning 统一身份认证 must not false-positive as LOGIN_REQUIRED.
+    assert.equal(deptResult.notices[0].title, '关于统一身份认证系统演练的通知');
+
+    // 2. viewNotice normalizes .htm -> .psp and fetches detail directly with exact-host cookie.
+    const viewRequests = [];
+    const portalState = {
+      cookies: [{ name: 'JSESSIONID', value: 'portal-ok', domain: 'www.jnu.edu.cn', path: '/', expires: -1 }]
+    };
+    const viewed = await viewNotice({
+      url: 'https://www.jnu.edu.cn/2026/1217/c2619a869159/page.htm',
+      state: portalState,
+      fetchImpl: async (url) => {
+        viewRequests.push(String(url));
+        return new Response(detailHtml, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8' } });
+      },
+      persist: false
+    });
+    assert.deepEqual(viewRequests, ['https://www.jnu.edu.cn/2026/1217/c2619a869159/page.psp']);
+    assert.equal(viewed.id, '2026/1217/c2619a869159');
+    assert.equal(viewed.title, '关于统一身份认证系统演练的通知');
+    assert.match(viewed.content, /统一身份认证核对信息/);
+
+    // 3. Error mapping: 302 to ICAS without CASTGC -> LOGIN_REQUIRED, 429 -> RATE_LIMITED, 404 -> UPSTREAM_ERROR, unexpected HTML -> UPSTREAM_CHANGED.
+    await assert.rejects(
+      () => listNotices({
+        state: portalState,
+        fetchImpl: async () => new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=http%3A%2F%2Fwww.jnu.edu.cn%2Ftz%2Flist.psp' }
+        }),
+        persist: false
+      }),
+      (err) => err.code === 'LOGIN_REQUIRED'
+    );
+
+    await assert.rejects(
+      () => listNotices({
+        state: portalState,
+        fetchImpl: async () => new Response('too many requests', { status: 429 }),
+        persist: false
+      }),
+      (err) => err.code === 'RATE_LIMITED'
+    );
+
+    await assert.rejects(
+      () => listNotices({
+        state: portalState,
+        fetchImpl: async () => new Response('<html><body>maintenance</body></html>', { status: 200 }),
+        persist: false
+      }),
+      (err) => err.code === 'UPSTREAM_CHANGED'
+    );
+
+    await assert.rejects(
+      () => viewNotice({
+        id: '2026/1217/c2619a999999',
+        state: portalState,
+        fetchImpl: async () => new Response('not found', { status: 404 }),
+        persist: false
+      }),
+      (err) => err.code === 'UPSTREAM_ERROR'
+    );
+  } finally {
+    if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;
+  }
+});
+
+test('CLI contract: notice list department route and notice view succeed in mock mode', async () => {
+  const jwcList = await invoke(['notice', 'list', '--department', '教务处']);
+  assert.equal(jwcList.code, 0);
+  assert.equal(jwcList.body.data.sourceUrl, 'https://www.jnu.edu.cn/jwc/list.psp');
+  assert.equal(jwcList.body.data.resolvedDepartment.code, 'jwc');
+  assert.equal(jwcList.body.data.notices[0].title, '关于开展2026年秋季学期本科课程期中教学检查工作的通知');
+  assert.equal(jwcList.body.data.pagination.totalItems, 1);
+
+  const viewed = await invoke(['notice', 'view', '--id', '2026/1023/c2619a100001']);
+  assert.equal(viewed.code, 0);
+  assert.equal(viewed.body.data.id, '2026/1023/c2619a100001');
+  assert.equal(viewed.body.data.articleId, '100001');
+  assert.equal(viewed.body.data.department, '教务处');
+  assert.equal(viewed.body.data.attachmentCount, 1);
+  assert.equal(viewed.body.data.imageCount, 1);
+  assert.equal(viewed.body.data.images[0].url, 'https://www.jnu.edu.cn/_upload/article/images/mock/flow_d.png');
+
+  const loggedOut = await invoke(['notice', 'view', '--id', '2026/1023/c2619a100001'], { JNU_MOCK_LOGGED_OUT: '1' });
+  assert.equal(loggedOut.code, 3);
+  assert.equal(loggedOut.body.error.code, 'LOGIN_REQUIRED');
+});
+
+test('duty-parser parses webapi4.jnu.edu.cn/jqzb directory (--!> comments) and 9-column getUnits.php rosters', () => {
+  const dirHtml = `
+    <div class="contentNav">
+      <div class="title"><h2><span>2027年元旦节各单位值班汇总</span></h2></div>
+      <!--春节假期值班代码开始 --!>
+      <!--<div><h3>国庆节总值班</h3><ul><li id='exits_data'><a href="javascript:" class="on_click">总值班</a></li></ul></div>-->
+      <!-- 春节假期值班代码结束 --!>
+      <div>
+        <h3>党群机关</h3>
+        <ul>
+          <li>党政办公室</li>
+          <li id = 'exits_data'><a href="javascript:" class="on_click"><input id="unitId" class="unitId_2019" type="hidden" value="2019">附属中学</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>校区/学院</h3>
+        <ul>
+          <li id = 'exits_data'><a href="javascript:" class="on_click"><input id="unitId" class="unitId_717" type="hidden" value="717">示例学院</a></li>
+        </ul>
+      </div>
+    </div>
+  `;
+  const dir = parseDutyDirectoryHtml(dirHtml);
+  assert.equal(dir.title, '2027年元旦节各单位值班汇总');
+  assert.deepEqual(dir.categories, ['党群机关', '校区/学院']);
+  assert.equal(dir.units.length, 3);
+  assert.deepEqual(dir.units[0], {
+    unitId: null,
+    unit: '党政办公室',
+    category: '党群机关',
+    hasData: false,
+    detailUrl: null
+  });
+  assert.deepEqual(dir.units[1], {
+    unitId: '2019',
+    unit: '附属中学',
+    category: '党群机关',
+    hasData: true,
+    detailUrl: 'https://webapi4.jnu.edu.cn/jqzb/getUnits.php?unitId=2019'
+  });
+
+  const unitHtml = `
+    <div id='show'>
+      <h2><span>示例附属中学</span>元旦节值班表</h2>
+      <!--<div style="min-width: 755px;">--> <div><span style="font-weight: bold;">单位备注：</span>假期实行封闭管理</div>
+      <div class='table-responsive' id='table_show'>
+        <table class='table'>
+          <tr><th>序号</th><th>值班日期</th><th>值班人员</th><th>电话</th><th>手机号码</th><th>值班地点</th><th>带班领导</th><th>领导电话</th><th id="Bz">备注</th></tr>
+          <tr><td>1</td><td>2027-01-01</td><td>张老师、李老师</td><td>85220099</td><td>13800001111</td><td>值班室101</td><td>王领导</td><td>13800002222</td><td>全天值守</td></tr>
+        </table>
+      </div>
+    </div>
+  `;
+  const roster = parseDutyUnitRosterHtml(unitHtml, { unitId: '2019', fallbackUnit: '附属中学' });
+  assert.equal(roster.unitId, '2019');
+  assert.equal(roster.unit, '示例附属中学');
+  assert.equal(roster.title, '示例附属中学元旦节值班表');
+  assert.equal(roster.unitRemark, '假期实行封闭管理');
+  assert.equal(roster.entries.length, 1);
+  assert.deepEqual(roster.entries[0], {
+    index: 1,
+    unit: '示例附属中学',
+    date: '2027-01-01',
+    teacher: '张老师、李老师',
+    phone: '85220099',
+    mobile: '13800001111',
+    location: '值班室101',
+    leader: '王领导',
+    leaderPhone: '13800002222',
+    remark: '全天值守'
+  });
+
+  assert.equal(buildDutyUnitUrl('717'), 'https://webapi4.jnu.edu.cn/jqzb/getUnits.php?unitId=717');
+  assert.throws(() => buildDutyUnitUrl('abc'), (err) => err.code === 'INVALID_ARGUMENT');
+  assert.throws(() => buildDutyUnitUrl('../157'), (err) => err.code === 'INVALID_ARGUMENT');
+});
+
+test('duty list and duty view real-mode replay handles auth4 CAS exchange, unit lookup, filters, and errors', async () => {
+  const prevEnv = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+
+  const dirHtml = `
+    <div class="contentNav">
+      <div class="title"><h2><span>2027年元旦节各单位值班汇总</span></h2></div>
+      <div><h3>直属单位</h3><ul>
+        <li id='exits_data'><a href="javascript:" class="on_click"><input id="unitId" class="unitId_157" type="hidden" value="157">图书馆</a></li>
+        <li id='exits_data'><a href="javascript:" class="on_click"><input id="unitId" class="unitId_160" type="hidden" value="160">网络中心</a></li>
+        <li>医学部</li>
+      </ul></div>
+    </div>
+  `;
+  const unitHtml = `
+    <div id='show'>
+      <h2><span>图书馆</span>元旦节值班表</h2>
+      <div><span style="font-weight: bold;">单位备注：</span>假期值班请提前联系</div>
+      <div id='table_show'><table>
+        <tr><th>序号</th><th>值班日期</th><th>值班人员</th><th>电话</th><th>手机号码</th><th>值班地点</th><th>带班领导</th><th>领导电话</th><th>备注</th></tr>
+        <tr><td>1</td><td>2027-01-01</td><td>陈老师</td><td>85220001</td><td>13800000001</td><td>总馆101</td><td>林领导</td><td>13800000002</td><td></td></tr>
+        <tr><td>2</td><td>2027-01-02</td><td>周老师</td><td>85220002</td><td>13800000003</td><td>总馆102</td><td>王领导</td><td>13800000004</td><td>下午</td></tr>
+      </table></div>
+    </div>
+  `;
+
+  try {
+    // 1. Direct CAS ticket exchange via auth4 -> icas -> webapi4/jnu_authentication/public/verify -> /jqzb/.
+    const casRequests = [];
+    const casFetch = async (url) => {
+      casRequests.push(String(url));
+      if (casRequests.length === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://auth4.jnu.edu.cn/cas_auth/public/casLogin?verifyID=v1' }
+        });
+      }
+      if (casRequests.length === 2) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fauth4.jnu.edu.cn%2Fcas_auth%2Fpublic%2FcasLogin%3FverifyID%3Dv1' }
+        });
+      }
+      if (casRequests.length === 3) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://webapi4.jnu.edu.cn/jnu_authentication/public/verify?verifyID=v2' }
+        });
+      }
+      if (casRequests.length === 4) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: 'https://webapi4.jnu.edu.cn/jqzb/',
+            'set-cookie': 'PHPSESSID=duty-ok; Path=/; HttpOnly'
+          }
+        });
+      }
+      return new Response(dirHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    };
+
+    const listed = await listDutySchedules({
+      available: true,
+      state: {
+        cookies: [{ name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 }]
+      },
+      fetchImpl: casFetch,
+      persist: false
+    });
+    assert.equal(casRequests[0], 'https://webapi4.jnu.edu.cn/jqzb/');
+    assert.equal(casRequests[4], 'https://webapi4.jnu.edu.cn/jqzb/');
+    assert.equal(listed.totalUnits, 3);
+    assert.equal(listed.availableUnits, 2);
+    assert.equal(listed.count, 2);
+
+    // 2. viewDutyRoster by --unit resolves unitId, fetches getUnits.php, and filters by --date and --teacher (matching leader too).
+    const sessionState = {
+      cookies: [{ name: 'PHPSESSID', value: 'duty-ok', domain: 'webapi4.jnu.edu.cn', path: '/', expires: -1 }]
+    };
+    const seenUrls = [];
+    const rosterFetch = async (url) => {
+      seenUrls.push(String(url));
+      if (String(url) === 'https://webapi4.jnu.edu.cn/jqzb/') {
+        return new Response(dirHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+      }
+      if (String(url) === 'https://webapi4.jnu.edu.cn/jqzb/getUnits.php?unitId=157') {
+        return new Response(unitHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+      }
+      return new Response('', { status: 200 });
+    };
+
+    const byUnit = await viewDutyRoster({
+      unit: '图书馆',
+      teacher: '王领导',
+      date: '2027-01-02',
+      state: sessionState,
+      fetchImpl: rosterFetch,
+      persist: false
+    });
+    assert.deepEqual(seenUrls, [
+      'https://webapi4.jnu.edu.cn/jqzb/',
+      'https://webapi4.jnu.edu.cn/jqzb/getUnits.php?unitId=157'
+    ]);
+    assert.equal(byUnit.unitId, '157');
+    assert.equal(byUnit.count, 1);
+    assert.equal(byUnit.entries[0].teacher, '周老师');
+
+    // 3. Unit without uploaded roster returns hasData: false without requesting getUnits.php.
+    const pending = await viewDutyRoster({
+      unit: '医学部',
+      state: sessionState,
+      fetchImpl: rosterFetch,
+      persist: false
+    });
+    assert.equal(pending.hasData, false);
+    assert.equal(pending.count, 0);
+
+    // 4. Empty getUnits.php response for unknown numeric --id returns hasData: false cleanly.
+    const emptyUnit = await viewDutyRoster({
+      id: '999999',
+      state: sessionState,
+      fetchImpl: rosterFetch,
+      persist: false
+    });
+    assert.equal(emptyUnit.hasData, false);
+    assert.equal(emptyUnit.count, 0);
+
+    // 5. Validation & upstream error mapping.
+    await assert.rejects(() => viewDutyRoster({}), (err) => err.code === 'INVALID_ARGUMENT');
+    await assert.rejects(
+      () => viewDutyRoster({ id: '157', unit: '图书馆' }),
+      (err) => err.code === 'INVALID_ARGUMENT'
+    );
+    await assert.rejects(
+      () => listDutySchedules({
+        state: sessionState,
+        fetchImpl: async () => new Response(null, {
+          status: 302,
+          headers: { location: 'https://auth4.jnu.edu.cn/cas_auth/public/casLogin?verifyID=v1' }
+        }),
+        persist: false
+      }),
+      (err) => err.code === 'LOGIN_REQUIRED'
+    );
+    await assert.rejects(
+      () => listDutySchedules({
+        state: sessionState,
+        fetchImpl: async () => new Response('rate limit', { status: 429 }),
+        persist: false
+      }),
+      (err) => err.code === 'RATE_LIMITED'
     );
   } finally {
     if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;

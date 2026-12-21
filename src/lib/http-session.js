@@ -1,4 +1,4 @@
-import { exchangeCasTicket, hasCasSession, hasHostSession } from './cas.js';
+import { AUTH_HOST_PATTERN, exchangeCasTicket, hasCasSession, hasHostSession } from './cas.js';
 import { CookieJar, readSetCookies } from './cookies.js';
 import { CliError } from './errors.js';
 import { paceRequest } from './rate-limit.js';
@@ -7,6 +7,8 @@ import { loadState, saveState } from './state.js';
 const DEFAULT_TIMEOUT_MS = 20000;
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) jnu-cli/0.3';
 const AUTH_HTML_PATTERN = /icas\.jnu\.edu\.cn|auth\d*\.jnu\.edu\.cn|统一身份认证|passport\/login/i;
+const HTML_LOGIN_PAGE_PATTERN =
+  /<title\b[^>]*>[^<]*(?:统一身份认证|Central Authentication Service|CAS\b|用户登录|单点登录)[^<]*<\/title>|<form\b[^>]*action\s*=\s*["'][^"']*(?:\/cas\/login|passport\/login|icas\.jnu\.edu\.cn|auth\d*\.jnu\.edu\.cn)[^"']*["']|window\.location(?:\.href)?\s*=\s*["']https?:\/\/(?:icas|auth\d*)\.jnu\.edu\.cn/i;
 
 /**
  * Run an operation against a *.jnu.edu.cn HTTP service using the saved
@@ -168,6 +170,160 @@ export async function withServiceSession(
     throw new CliError('LOGIN_REQUIRED', `${host} session expired.`, { hint: loginHint });
   }
 
+  async function requestHtml(urlOrPath, { baseUrl, referer, headers = {}, maxRedirects = 6 } = {}) {
+    const initialUrl = /^https?:\/\//i.test(urlOrPath)
+      ? new URL(urlOrPath).href
+      : new URL(urlOrPath, baseUrl ?? defaultOrigin).href;
+    const expectedHost = new URL(defaultOrigin).hostname.toLowerCase();
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      let currentUrl = initialUrl;
+      let retryWithCas = false;
+
+      for (let hops = 0; hops <= maxRedirects; hops += 1) {
+        const parsedUrl = new URL(currentUrl);
+        const pathname = parsedUrl.pathname;
+        const reqHeaders = {
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'User-Agent': DEFAULT_USER_AGENT,
+          ...(referer ? { Referer: referer } : {}),
+          ...headers
+        };
+        const cookieHeader = jar.header(currentUrl);
+        if (cookieHeader) {
+          reqHeaders.Cookie = cookieHeader;
+        }
+
+        let response;
+        try {
+          await paceRequest(paceKey, paceMs);
+          response = await activeFetch(currentUrl, {
+            method: 'GET',
+            headers: reqHeaders,
+            redirect: 'manual',
+            signal: AbortSignal.timeout(Number(process.env.JNU_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS)
+          });
+        } catch (cause) {
+          throw new CliError('NETWORK_ERROR', `Request to ${host}${pathname} failed: ${cause?.message ?? cause}`, {
+            hint: `Check network access to ${host} (campus network access may be required), then retry once.`,
+            cause
+          });
+        }
+
+        jar.store(currentUrl, readSetCookies(response.headers));
+
+        if (response.status === 429) {
+          throw new CliError('RATE_LIMITED', `${host} rate-limited this client (HTTP 429).`, {
+            hint: 'Stop and wait several minutes before retrying. Do not loop.'
+          });
+        }
+
+        if (response.status === 401) {
+          if (attempt === 0) {
+            const exchange = await tryCasExchange();
+            if (exchange.ok) {
+              retryWithCas = true;
+              break;
+            }
+          }
+          throw new CliError('LOGIN_REQUIRED', `${host} session expired or redirected to unified authentication.`, {
+            hint: loginHint,
+            details: { status: response.status }
+          });
+        }
+
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get('location');
+          if (!location) {
+            throw new CliError('UPSTREAM_CHANGED', `${host} returned HTTP ${response.status} without a Location header.`, {
+              hint: `Capture current traffic for ${host} with \`jnu-cli dev capture\`.`
+            });
+          }
+          const nextUrl = new URL(location, currentUrl);
+          const nextHost = nextUrl.hostname.toLowerCase();
+          if (AUTH_HOST_PATTERN.test(nextHost)) {
+            if (attempt === 0) {
+              const exchange = await tryCasExchange();
+              if (exchange.ok) {
+                retryWithCas = true;
+                break;
+              }
+              throw new CliError('LOGIN_REQUIRED', `${host} session expired or redirected to unified authentication.`, {
+                hint: loginHint,
+                details: {
+                  status: response.status,
+                  ...(exchange.attempted ? { reason: exchange.reason } : {})
+                }
+              });
+            }
+            throw new CliError('LOGIN_REQUIRED', `${host} session expired or redirected to unified authentication.`, {
+              hint: loginHint,
+              details: { status: response.status }
+            });
+          }
+          if (nextHost !== expectedHost) {
+            throw new CliError('UPSTREAM_CHANGED', `${host} redirected unexpectedly to ${nextHost}.`, {
+              hint: `Capture current traffic for ${host} with \`jnu-cli dev capture\`.`
+            });
+          }
+          if (parsedUrl.protocol === 'https:' && nextUrl.protocol === 'http:') {
+            nextUrl.protocol = 'https:';
+          }
+          currentUrl = nextUrl.href;
+          continue;
+        }
+
+        if (response.status === 403) {
+          throw new CliError('PERMISSION_DENIED', `${host} returned HTTP 403 for ${pathname}.`, {
+            hint: `Confirm this account can open ${entryUrl} in the web UI.`
+          });
+        }
+
+        if (response.status < 200 || response.status >= 300) {
+          throw new CliError('UPSTREAM_ERROR', `${host} returned HTTP ${response.status} for ${pathname}.`, {
+            hint: 'The school system may be busy or the requested page does not exist.',
+            details: { status: response.status }
+          });
+        }
+
+        const html = await response.text().catch(() => '');
+        if (HTML_LOGIN_PAGE_PATTERN.test(html)) {
+          if (attempt === 0) {
+            const exchange = await tryCasExchange();
+            if (exchange.ok) {
+              retryWithCas = true;
+              break;
+            }
+          }
+          throw new CliError('LOGIN_REQUIRED', `${host} returned a unified-authentication login page.`, {
+            hint: loginHint
+          });
+        }
+        if (emptyBodyMeansAuthExpired && html.trim() === '') {
+          if (attempt === 0) {
+            const exchange = await tryCasExchange();
+            if (exchange.ok) {
+              retryWithCas = true;
+              break;
+            }
+          }
+          throw new CliError('LOGIN_REQUIRED', `${host} returned an empty response for ${pathname} (session missing or expired).`, {
+            hint: loginHint,
+            details: { status: response.status }
+          });
+        }
+        return { html, url: currentUrl, status: response.status };
+      }
+
+      if (retryWithCas) continue;
+      throw new CliError('UPSTREAM_CHANGED', `${host} exceeded redirect limit for ${initialUrl}.`, {
+        hint: `Capture current traffic for ${host} with \`jnu-cli dev capture\`.`
+      });
+    }
+
+    throw new CliError('LOGIN_REQUIRED', `${host} session expired.`, { hint: loginHint });
+  }
+
   async function tryCasExchange() {
     if (casExchanged || !hasCasSession(jar.cookies)) {
       return { attempted: false, ok: false, reason: 'no-cas-session' };
@@ -175,7 +331,7 @@ export async function withServiceSession(
     casExchanged = true;
     const result = await exchangeCasTicket(jar, entryUrl, { fetchImpl: activeFetch });
     if (result.ok && typeof afterCasExchange === 'function') {
-      await afterCasExchange({ jar, requestJson, exchange: result });
+      await afterCasExchange({ jar, requestJson, requestHtml, exchange: result });
     }
     return { attempted: true, ...result };
   }
@@ -197,7 +353,7 @@ export async function withServiceSession(
   }
 
   try {
-    return await fn({ jar, requestJson });
+    return await fn({ jar, requestJson, requestHtml });
   } finally {
     if (persist && jar.dirty && state === undefined) {
       await saveState({
