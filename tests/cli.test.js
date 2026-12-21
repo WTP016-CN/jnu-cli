@@ -12,7 +12,7 @@ import { normalizeTerm } from '../src/modules/term.js';
 import { weekOffset } from '../src/parsers/course-parser.js';
 import { computeWeightedGpa, parseGradeRows } from '../src/parsers/grade-parser.js';
 import { enforceActionCooldown } from '../src/lib/rate-limit.js';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'jwxt.json');
@@ -277,6 +277,36 @@ test('CLI contract: notice, completion, program, catalog, profile, and export-ic
   assert.match(ics.body.data.ics, /BEGIN:VCALENDAR/);
   assert.match(ics.body.data.ics, /SUMMARY:高等数学/);
   assert.match(ics.body.data.ics, /DTSTART;TZID=Asia\/Shanghai:20261026T080000/);
+
+  const examIcs = await invoke(['exam', 'export-ics', '--term', '2026-1', '--type', '期末考试', '--alarm', '45']);
+  assert.equal(examIcs.code, 0);
+  assert.equal(examIcs.body.command, 'exam export-ics');
+  assert.equal(examIcs.body.data.term, '2026-1');
+  assert.equal(examIcs.body.data.totalExams, 3);
+  assert.equal(examIcs.body.data.eventCount, 3);
+  assert.equal(examIcs.body.data.skippedCount, 0);
+  assert.equal(examIcs.body.data.alarmMinutes, 45);
+  assert.match(examIcs.body.data.ics, /BEGIN:VCALENDAR/);
+  assert.match(examIcs.body.data.ics, /SUMMARY:高等数学Ⅰ（期末考试）/);
+  assert.match(examIcs.body.data.ics, /DTSTART;TZID=Asia\/Shanghai:20270111T143000/);
+  assert.match(examIcs.body.data.ics, /LOCATION:番禺教学大楼502室 \(座位 12\)/);
+  assert.match(examIcs.body.data.ics, /TRIGGER:-PT45M/);
+
+  const examIcsDir = mkdtempSync(join(tmpdir(), 'jnu-cli-exam-ics-cli-'));
+  try {
+    const outFile = join(examIcsDir, 'exams.ics');
+    const examIcsSaved = await invoke(['exam', 'export-ics', '--term', '2026-1', '--out', outFile]);
+    assert.equal(examIcsSaved.code, 0);
+    assert.equal(examIcsSaved.body.data.file, outFile);
+    assert.equal(Object.hasOwn(examIcsSaved.body.data, 'ics'), false);
+    assert.match(readFileSync(outFile, 'utf8'), /SUMMARY:数据结构与算法（期末考试）/);
+  } finally {
+    rmSync(examIcsDir, { recursive: true, force: true });
+  }
+
+  const badAlarm = await invoke(['exam', 'export-ics', '--alarm', '-1']);
+  assert.equal(badAlarm.code, 2);
+  assert.equal(badAlarm.body.error.code, 'INVALID_ARGUMENT');
 });
 
 test('CLI contract: library search & holdings and fee commands', async () => {

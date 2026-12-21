@@ -79,6 +79,7 @@ jnu-cli auth status
 | | `jnu-cli grade credits` | 需抓包：查询毕业学分修读进度与分数段分布（真实模式失败关闭） |
 | 考试安排 | `jnu-cli exam weeks [--term YYYY-N]` | 已适配并验证：查询学期内设置的考试周 |
 | | `jnu-cli exam list [--term YYYY-N] [--type 类别] [--week-id ID]` | 已适配并验证：查询考试科目、日期、时间、时长与考场地点 |
+| | `jnu-cli exam export-ics [--term YYYY-N] [--type 类别] [--week-id ID] [--alarm 分钟] [--out exams.ics]` | 已按抓包适配（复用已验证考试接口）：将考试安排导出为 RFC 5545 `.ics` 日历文件（含考场、座位与可选提前提醒） |
 | | `jnu-cli exam deferred [--term YYYY-N] [--limit 20]` | 已按抓包适配（待真实验证）：查询缓考申请记录与申请开放配置 |
 | 校内通知 | `jnu-cli notice list [--department 部门或代码] [--search 关键词] [--page 1] [--limit 20]` | 已适配并验证：查询校内通知列表（`www.jnu.edu.cn/tz/list.psp` 及 52 个部门子栏目直达分页，需统一认证会话，保留置顶顺序并返回分页元数据） |
 | | `jnu-cli notice view [--id ID \| --url URL]` | 已适配并验证：读取指定校内通知的正文文本、附件下载链接与图片链接 |

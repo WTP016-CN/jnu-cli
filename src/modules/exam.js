@@ -1,3 +1,6 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+
 import { invalidArgument, upstreamChanged } from '../lib/errors.js';
 import { JWXT_ORIGIN, resolveStudentId } from '../lib/jwxt.js';
 import {
@@ -7,6 +10,7 @@ import {
   parseJnuDeferredExamRows,
   parseJnuExamRows
 } from '../parsers/exam-parser.js';
+import { buildExamIcs } from '../parsers/ics.js';
 import { describeTerm, normalizeTerm, termToSchoolYear } from './term.js';
 
 const APP_NAME = 'studentWdksapApp';
@@ -56,6 +60,37 @@ export async function listExams(client, { term: termOption, type, weekId, raw } 
     count: exams.length,
     exams,
     ...(raw ? { raw: rows } : {})
+  };
+}
+
+export async function exportExamsIcs(client, { term: termOption, type, weekId, alarm, out } = {}) {
+  if (out !== undefined && String(out).trim() === '') {
+    throw invalidArgument('--out must be a non-empty file path.');
+  }
+
+  const result = await listExams(client, { term: termOption, type, weekId });
+  const calendarName = type ? `JNU ${result.term} ${type}` : `JNU ${result.term} 考试安排`;
+  const { ics, eventCount, skipped } = buildExamIcs(result.exams, {
+    calendarName,
+    alarmMinutes: alarm
+  });
+
+  const outFile = out ? resolve(String(out).trim()) : null;
+  if (outFile) {
+    await mkdir(dirname(outFile), { recursive: true });
+    await writeFile(outFile, ics, 'utf8');
+  }
+
+  return {
+    term: result.term,
+    termLabel: result.termLabel,
+    examWeeks: result.examWeeks,
+    totalExams: result.count,
+    eventCount,
+    skippedCount: skipped.length,
+    ...(skipped.length ? { skipped } : {}),
+    ...(Number.isInteger(alarm) && alarm > 0 ? { alarmMinutes: alarm } : {}),
+    ...(outFile ? { file: outFile } : { ics })
   };
 }
 

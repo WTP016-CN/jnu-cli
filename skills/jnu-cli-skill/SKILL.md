@@ -54,6 +54,7 @@ license: MIT
 | Credit completion overview & score distribution | `jnu-cli grade credits` |
 | Available exam weeks in a term | `jnu-cli exam weeks [--term YYYY-N]` |
 | Exam schedule (all or filtered) | `jnu-cli exam list [--term YYYY-N] [--type "期末考试"\|"补考"\|"缓考"] [--week-id ID]` |
+| Export exam schedule to `.ics` calendar | `jnu-cli exam export-ics [--term YYYY-N] [--type "期末考试"\|"补考"\|"缓考"] [--week-id ID] [--alarm MINUTES] [--out exams.ics]` |
 | Deferred-exam applications (缓考申请) | `jnu-cli exam deferred [--term YYYY-N] [--limit 20]` |
 | Campus portal notices list (需认证登录) | `jnu-cli notice list [--department 部门或代码] [--search 关键词] [--page 1] [--limit 20]` |
 | Read full campus notice content & attachments | `jnu-cli notice view [--id ID \| --url URL]` |

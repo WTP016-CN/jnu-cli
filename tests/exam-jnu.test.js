@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import { JwxtClient, STUDENT_ROLE_ID, ensureJwxtRole } from '../src/lib/jwxt.js';
-import { listExamWeeks, listExams } from '../src/modules/exam.js';
+import { exportExamsIcs, listExamWeeks, listExams } from '../src/modules/exam.js';
 import {
   extractJnuExamWeeks,
   matchExamWeekType,
   parseJnuExamRows
 } from '../src/parsers/exam-parser.js';
+import { buildExamIcs } from '../src/parsers/ics.js';
 
 const SESSION_COOKIE = {
   name: 'MOD_AMP_AUTH',
@@ -265,4 +269,173 @@ test('exam module throws INVALID_ARGUMENT on unmatched filter and UPSTREAM_CHANG
     () => listExams(malformedClient, { term: '2026-1' }),
     { code: 'UPSTREAM_CHANGED' }
   );
+});
+
+test('buildExamIcs formats timed exams, all-day fallback, alarms, escaping, and skips invalid entries', () => {
+  const entries = [
+    ...parseJnuExamRows([
+      jnuExamRow({
+        KCM: '高等数学Ⅰ',
+        KCH: 'MATH101',
+        ZJJSXM: '王老师',
+        KSRQ: '2027-01-11',
+        KSSJMS: '2027-01-11 14:30-16:30(星期一)',
+        JASMC: '番禺教学大楼502室',
+        ZWH: '12',
+        JASZB: '第二列, 第四行; 靠窗',
+        BZ: '自带直尺\\计算器\n提前15分钟入场'
+      }),
+      jnuExamRow({
+        KCM: '大学英语期末考试',
+        KCH: 'ENG101',
+        ZJJSXM: '李老师',
+        KSRQ: '2026-12-31',
+        KSSJMS: null,
+        JASMC: null,
+        ZWH: null,
+        JASZB: null
+      }),
+      jnuExamRow({
+        KCM: '未安排课程',
+        KCH: 'TBD101',
+        KSRQ: null,
+        KSSJMS: null
+      })
+    ], { term: '2026-1' }),
+    {
+      term: '2026-1',
+      courseName: '错误日期课程',
+      courseCode: 'BAD1',
+      examDate: '2027-02-30',
+      examTime: '09:00-11:00'
+    },
+    {
+      term: '2026-1',
+      courseName: '错误时间课程',
+      courseCode: 'BAD2',
+      examDate: '2027-01-12',
+      examTime: '16:30-14:30'
+    },
+    {
+      term: '2026-1',
+      courseName: '跨午夜测试',
+      courseCode: 'LATE1',
+      examDate: '2027-01-31',
+      examTime: '22:00-24:00',
+      examStage: null
+    },
+    {
+      term: '2026-1',
+      courseName: '跨午夜测试',
+      courseCode: 'LATE1',
+      examDate: '2027-01-31',
+      examTime: '22:00-24:00',
+      examStage: null
+    }
+  ];
+
+  const { ics, eventCount, skipped } = buildExamIcs(entries, {
+    calendarName: 'JNU 2026-1 期末考试',
+    alarmMinutes: 30
+  });
+
+  assert.equal(eventCount, 4);
+  assert.equal(skipped.length, 3);
+  assert.deepEqual(skipped.map((item) => item.reason), [
+    'missing-exam-date',
+    'invalid-exam-date',
+    'invalid-exam-time'
+  ]);
+
+  assert.match(ics, /^BEGIN:VCALENDAR\r\n/);
+  assert.match(ics, /END:VCALENDAR\r\n$/);
+  assert.match(ics, /BEGIN:VTIMEZONE\r\nTZID:Asia\/Shanghai\r\n/);
+  assert.match(ics, /X-WR-CALNAME:JNU 2026-1 期末考试\r\n/);
+
+  // Timed exam with seat, escaped punctuation, and VALARM
+  assert.match(ics, /DTSTART;TZID=Asia\/Shanghai:20270111T143000\r\nDTEND;TZID=Asia\/Shanghai:20270111T163000\r\n/);
+  assert.match(ics, /SUMMARY:高等数学Ⅰ（期末考试）\r\n/);
+  assert.match(ics, /LOCATION:番禺教学大楼502室 \(座位 12\)\r\n/);
+  assert.match(ics, /座位位置: 第二列\\, 第四行\\; 靠窗/);
+  assert.match(ics, /备注: 自带直尺\\\\计算器\\n提前15分钟入场/);
+  assert.match(ics, /BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:考试提醒: 高等数学Ⅰ（期末考试）\r\nTRIGGER:-PT30M\r\nEND:VALARM\r\n/);
+
+  // Date-only all-day fallback across year boundary and non-duplicated summary stage
+  assert.match(ics, /DTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101\r\n/);
+  assert.match(ics, /SUMMARY:大学英语期末考试\r\n/);
+  assert.match(ics, /考试时间: 待定/);
+
+  // 24:00 rolls to next day 00:00:00 and null examStage falls back to （考试）
+  assert.match(ics, /DTSTART;TZID=Asia\/Shanghai:20270131T220000\r\nDTEND;TZID=Asia\/Shanghai:20270201T000000\r\n/);
+  assert.match(ics, /SUMMARY:跨午夜测试（考试）\r\n/);
+
+  // Duplicate entries receive unique UIDs and no student IDs leak into ICS
+  const uids = [...ics.matchAll(/^UID:(.+)$/gm)].map((match) => match[1].trim());
+  assert.equal(uids.length, 4);
+  assert.equal(new Set(uids).size, 4);
+  assert.equal(ics.includes('23000001'), false);
+
+  // alarmMinutes = 0 omits VALARM
+  const noAlarm = buildExamIcs([entries[0]], { alarmMinutes: 0 });
+  assert.equal(noAlarm.ics.includes('BEGIN:VALARM'), false);
+});
+
+test('exportExamsIcs replays captured JNU endpoints, writes --out file, and validates --out', async () => {
+  const requests = [];
+  const client = new JwxtClient({
+    state: { cookies: [SESSION_COOKIE] },
+    persist: false,
+    fetchImpl: async (url, init) => {
+      requests.push({ url, init });
+      if (url.pathname.endsWith('/modules/wdksap/dqxnxq.do')) {
+        return new Response(JSON.stringify({
+          code: '0',
+          datas: { dqxnxq: { rows: [{ DM: '2026-2027-1' }] } }
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        code: '0',
+        datas: {
+          cxxsksap: {
+            rows: [
+              jnuExamRow(),
+              jnuExamRow({ KCM: '待定科目', KCH: 'TBD001', KSRQ: null, KSSJMS: null })
+            ]
+          }
+        }
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+  });
+
+  await assert.rejects(
+    () => exportExamsIcs(client, { out: '   ' }),
+    { code: 'INVALID_ARGUMENT' }
+  );
+  assert.equal(requests.length, 0);
+
+  const tempDir = await mkdtemp(join(tmpdir(), 'jnu-cli-exam-ics-'));
+  try {
+    const outPath = join(tempDir, 'nested', 'exams.ics');
+    const saved = await exportExamsIcs(client, { type: '期末考试', alarm: 60, out: outPath });
+
+    assert.equal(requests.length, 2);
+    assert.equal(saved.term, '2026-1');
+    assert.equal(saved.totalExams, 2);
+    assert.equal(saved.eventCount, 1);
+    assert.equal(saved.skippedCount, 1);
+    assert.equal(saved.skipped[0].courseCode, 'TBD001');
+    assert.equal(saved.skipped[0].reason, 'missing-exam-date');
+    assert.equal(saved.alarmMinutes, 60);
+    assert.equal(saved.file, outPath);
+    assert.equal(Object.hasOwn(saved, 'ics'), false);
+
+    const diskContent = await readFile(outPath, 'utf8');
+    assert.match(diskContent, /SUMMARY:数据结构与算法（期末考试）/);
+    assert.match(diskContent, /DTSTART;TZID=Asia\/Shanghai:20270119T102000/);
+    assert.match(diskContent, /DTEND;TZID=Asia\/Shanghai:20270119T121000/);
+    assert.match(diskContent, /LOCATION:番禺教学大楼214室 \(座位 57\)/);
+    assert.match(diskContent, /TRIGGER:-PT60M/);
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
 });

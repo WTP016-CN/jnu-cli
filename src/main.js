@@ -135,6 +135,18 @@ const COMMANDS = {
     },
     run: ({ options }) => withClient((client) => exam.listExams(client, options), { apps: ['studentWdksapApp'] })
   },
+  'exam export-ics': {
+    summary: 'Export scheduled exams for a term as an iCalendar (.ics) file or string.',
+    options: {
+      term: { type: 'string' },
+      type: { type: 'string' },
+      weekId: { type: 'string' },
+      alarm: { type: 'integer', min: 0, max: 10080 },
+      out: { type: 'string' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => withClient((client) => exam.exportExamsIcs(client, options), { apps: ['studentWdksapApp'] })
+  },
   'exam deferred': {
     summary: 'List deferred-exam applications (缓考申请记录) and application window config.',
     options: {
