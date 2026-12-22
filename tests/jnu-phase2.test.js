@@ -113,7 +113,7 @@ test('exam commands retain structured fixture-backed output in mock mode', async
   assert.equal(exams.body.ok, true);
   assert.equal(exams.body.data.count, 3);
   assert.equal(exams.body.data.exams[0].courseName, '高等数学Ⅰ');
-  assert.equal(exams.body.data.exams[0].location, '番禺教学大楼502室');
+  assert.equal(exams.body.data.exams[0].location, '番禺校区教学楼502室');
   assert.equal(Object.hasOwn(exams.body.data.exams[0], 'XH'), false);
   assert.equal(exams.body.data.raw[0].KCM, '数据结构与算法');
 

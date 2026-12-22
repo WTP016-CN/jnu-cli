@@ -1,3 +1,5 @@
+import { normalizeJnuLocation } from './location.js';
+
 export const EXAM_WEEK_TYPES = ['期末考试', '期中考试', '补考', '缓考', '缓补考'];
 
 const WEEKDAY_CHAR = {
@@ -102,7 +104,7 @@ export function parseJnuExamRows(rows, { term } = {}) {
         examTime,
         examTimeText,
         durationMinutes,
-        location: trimOrNull(row.JASMC),
+        location: normalizeJnuLocation(row.JASMC),
         seatNumber: trimOrNull(row.ZWH),
         seatPosition: trimOrNull(row.JASZB),
         examStage: trimOrNull(row.KSFSJDMC) ?? extractExamStage(examWeekName),
@@ -233,7 +235,7 @@ export function parseJnuDeferredExamRows(rows, { term } = {}) {
       teacher: trimOrNull(row.SKJS),
       department: trimOrNull(row.KKDWDM_DISPLAY ?? row.KKDWDM),
       examTimeText: trimOrNull(row.KSSJMS),
-      location: trimOrNull(row.KSDD),
+      location: normalizeJnuLocation(row.KSDD),
       reasonType: trimOrNull(row.HKYY_DISPLAY ?? row.HKYY),
       reason: trimOrNull(row.SQYY),
       officialLeave: row.SFYGHK === '1' || row.SFYGHK === 1 || row.SFYGHK_DISPLAY === '是',

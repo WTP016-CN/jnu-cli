@@ -1,3 +1,5 @@
+import { normalizeJnuScheduleText } from './location.js';
+
 export function parseJwxkRounds(payload) {
   const rows = extractArray(payload);
   return rows.map((row) => ({
@@ -24,7 +26,7 @@ export function parseJwxkCourses(payload) {
       classNo: textOrNull(row?.classNo ?? row?.kxh ?? row?.jxbh ?? row?.KXH),
       teacher: textOrNull(row?.teacher ?? row?.skjs ?? row?.SKJS),
       credits: numberOrNull(row?.credits ?? row?.xf ?? row?.XF),
-      schedule: textOrNull(row?.schedule ?? row?.sksjdd ?? row?.PKSJDD),
+      schedule: normalizeJnuScheduleText(row?.schedule ?? row?.sksjdd ?? row?.PKSJDD),
       campus: textOrNull(row?.campus ?? row?.xqmc ?? row?.XQMC),
       category: textOrNull(row?.category ?? row?.kclb ?? row?.KCLB),
       capacity,

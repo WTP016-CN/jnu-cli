@@ -1,3 +1,5 @@
+import { normalizeJnuLocation } from './location.js';
+
 export const WEEKDAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
 /**
@@ -41,7 +43,7 @@ export function parseJnuTimetableRows(rows, { term, week } = {}) {
       classCode: clean(row?.KXH) || null,
       classSectionId: clean(row?.JXBID) || null,
       teacher: clean(row?.SKJS) || null,
-      location: clean(row?.JASMC) || null,
+      location: normalizeJnuLocation(row?.JASMC),
       campus: clean(row?.XXXQDM_DISPLAY) || null,
       department: clean(row?.KKDWDM_DISPLAY) || null,
       weeks: parsedWeeks,

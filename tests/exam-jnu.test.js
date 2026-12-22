@@ -86,7 +86,7 @@ test('parseJnuExamRows normalizes JNU fields, sorts chronologically, and omits s
     examTime: '14:30-16:30',
     examTimeText: '2027-01-11 14:30-16:30(星期一)',
     durationMinutes: 120,
-    location: '番禺教学大楼502室',
+    location: '番禺校区教学楼502室',
     seatNumber: '12',
     seatPosition: '第二列，第四行',
     examStage: '期末考试',
@@ -103,6 +103,7 @@ test('parseJnuExamRows normalizes JNU fields, sorts chronologically, and omits s
   assert.equal(parsed[1].seatPosition, null);
 
   assert.equal(parsed[2].examDate, '2027-01-19');
+  assert.equal(parsed[2].location, '番禺校区教学楼214室');
   assert.equal(parsed[2].weekday, 2);
   assert.equal(parsed[2].durationMinutes, 110);
   assert.equal(parsed[2].notes, null);
@@ -355,7 +356,7 @@ test('buildExamIcs formats timed exams, all-day fallback, alarms, escaping, and 
   // Timed exam with seat, escaped punctuation, and VALARM
   assert.match(ics, /DTSTART;TZID=Asia\/Shanghai:20270111T143000\r\nDTEND;TZID=Asia\/Shanghai:20270111T163000\r\n/);
   assert.match(ics, /SUMMARY:高等数学Ⅰ（期末考试）\r\n/);
-  assert.match(ics, /LOCATION:番禺教学大楼502室 \(座位 12\)\r\n/);
+  assert.match(ics, /LOCATION:番禺校区教学楼502室 \(座位 12\)\r\n/);
   assert.match(ics, /座位位置: 第二列\\, 第四行\\; 靠窗/);
   assert.match(ics, /备注: 自带直尺\\\\计算器\\n提前15分钟入场/);
   assert.match(ics, /BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:考试提醒: 高等数学Ⅰ（期末考试）\r\nTRIGGER:-PT30M\r\nEND:VALARM\r\n/);
@@ -433,7 +434,7 @@ test('exportExamsIcs replays captured JNU endpoints, writes --out file, and vali
     assert.match(diskContent, /SUMMARY:数据结构与算法（期末考试）/);
     assert.match(diskContent, /DTSTART;TZID=Asia\/Shanghai:20270119T102000/);
     assert.match(diskContent, /DTEND;TZID=Asia\/Shanghai:20270119T121000/);
-    assert.match(diskContent, /LOCATION:番禺教学大楼214室 \(座位 57\)/);
+    assert.match(diskContent, /LOCATION:番禺校区教学楼214室 \(座位 57\)/);
     assert.match(diskContent, /TRIGGER:-PT60M/);
   } finally {
     await rm(tempDir, { recursive: true, force: true });

@@ -494,6 +494,7 @@ test('exam deferred replays hksq cxcs and hksqcx without leaking student PII', a
   assert.equal(res.window.configuredTerm, '2026-1');
   assert.equal(res.applications.length, 1);
   assert.equal(res.applications[0].courseName, '数据结构与算法');
+  assert.equal(res.applications[0].location, '番禺校区教学楼214室');
   assert.equal(Object.hasOwn(res.applications[0], 'XH'), false);
   assert.equal(Object.hasOwn(res.applications[0], 'XM'), false);
   assert.equal(Object.hasOwn(res.applications[0], 'CZIP'), false);

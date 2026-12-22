@@ -136,7 +136,7 @@ test('CLI contract: JNU term, course, grade, and exam queries succeed against mo
   assert.equal(courses.body.data.courses[0].courseName, '高等数学');
   assert.equal(courses.body.data.courses[0].courseCode, 'MATH101');
   assert.equal(courses.body.data.courses[0].teacher, '张老师,李老师');
-  assert.equal(courses.body.data.courses[0].location, '教学楼B201');
+  assert.equal(courses.body.data.courses[0].location, '番禺校区教学楼201室');
   assert.equal(courses.body.data.courses[0].startSection, 1);
   assert.equal(courses.body.data.courses[0].endSection, 2);
   assert.equal(courses.body.data.courses[0].campus, '番禺校区');
@@ -147,12 +147,16 @@ test('CLI contract: JNU term, course, grade, and exam queries succeed against mo
   assert.equal(monday.body.data.count, 1);
   assert.equal(monday.body.data.weekdayName, '周一');
 
-  const today = await invoke(['course', 'today', '--date', '2026-10-26']);
+  const now = new Date();
+  const currentMonday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const mondayStr = `${currentMonday.getFullYear()}-${String(currentMonday.getMonth() + 1).padStart(2, '0')}-${String(currentMonday.getDate()).padStart(2, '0')}`;
+  const today = await invoke(['course', 'today', '--date', mondayStr]);
   assert.equal(today.code, 0);
-  assert.equal(today.body.data.date, '2026-10-26');
+  assert.equal(today.body.data.date, mondayStr);
   assert.equal(today.body.data.weekday, 1);
   assert.equal(today.body.data.count, 1);
   assert.equal(today.body.data.courses[0].courseName, '高等数学');
+  assert.equal(today.body.data.courses[0].location, '番禺校区教学楼201室');
 
   const grades = await invoke(['grade', 'list']);
   assert.equal(grades.code, 0);
@@ -173,14 +177,14 @@ test('CLI contract: JNU term, course, grade, and exam queries succeed against mo
   assert.equal(exams.body.data.count, 3);
   assert.equal(exams.body.data.exams[0].examDate, '2027-01-11');
   assert.equal(exams.body.data.exams[0].courseName, '高等数学Ⅰ');
-  assert.equal(exams.body.data.exams[0].location, '番禺教学大楼502室');
+  assert.equal(exams.body.data.exams[0].location, '番禺校区教学楼502室');
   assert.equal(exams.body.data.exams[0].seatNumber, '12');
   assert.equal(exams.body.data.exams[0].durationMinutes, 120);
   assert.equal(exams.body.data.exams[1].location, null);
   assert.equal(exams.body.data.exams[1].seatNumber, null);
   assert.equal(exams.body.data.exams[2].examDate, '2027-01-19');
   assert.equal(exams.body.data.exams[2].courseName, '数据结构与算法');
-  assert.equal(exams.body.data.exams[2].location, '番禺教学大楼214室');
+  assert.equal(exams.body.data.exams[2].location, '番禺校区教学楼214室');
   assert.equal(exams.body.data.exams[2].durationMinutes, 110);
 });
 
@@ -248,6 +252,8 @@ test('CLI contract: notice, completion, program, catalog, profile, and export-ic
   assert.equal(cat.code, 0);
   assert.equal(cat.body.data.count, 2);
   assert.equal(cat.body.data.courses[0].courseCode, 'DCS201');
+  assert.equal(cat.body.data.courses[0].scheduleText, '1-16周 星期一 第1节-第2节 番禺校区教学楼201室');
+  assert.equal(cat.body.data.courses[1].scheduleText, '1-16周 星期三 第3节-第4节 石牌校区教学楼104室');
 
   const prof = await invoke(['profile', 'view']);
   assert.equal(prof.code, 0);
@@ -260,6 +266,7 @@ test('CLI contract: notice, completion, program, catalog, profile, and export-ic
   assert.equal(deferred.body.data.window.enabled, true);
   assert.equal(deferred.body.data.count, 1);
   assert.equal(deferred.body.data.applications[0].courseCode, 'DCS201');
+  assert.equal(deferred.body.data.applications[0].location, '番禺校区教学楼214室');
 
   const evStatus = await invoke(['eval', 'status']);
   assert.equal(evStatus.code, 0);
@@ -276,6 +283,7 @@ test('CLI contract: notice, completion, program, catalog, profile, and export-ic
   assert.equal(ics.body.data.eventCount, 2);
   assert.match(ics.body.data.ics, /BEGIN:VCALENDAR/);
   assert.match(ics.body.data.ics, /SUMMARY:高等数学/);
+  assert.match(ics.body.data.ics, /LOCATION:番禺校区教学楼201室/);
   assert.match(ics.body.data.ics, /DTSTART;TZID=Asia\/Shanghai:20261026T080000/);
 
   const examIcs = await invoke(['exam', 'export-ics', '--term', '2026-1', '--type', '期末考试', '--alarm', '45']);
@@ -289,7 +297,7 @@ test('CLI contract: notice, completion, program, catalog, profile, and export-ic
   assert.match(examIcs.body.data.ics, /BEGIN:VCALENDAR/);
   assert.match(examIcs.body.data.ics, /SUMMARY:高等数学Ⅰ（期末考试）/);
   assert.match(examIcs.body.data.ics, /DTSTART;TZID=Asia\/Shanghai:20270111T143000/);
-  assert.match(examIcs.body.data.ics, /LOCATION:番禺教学大楼502室 \(座位 12\)/);
+  assert.match(examIcs.body.data.ics, /LOCATION:番禺校区教学楼502室 \(座位 12\)/);
   assert.match(examIcs.body.data.ics, /TRIGGER:-PT45M/);
 
   const examIcsDir = mkdtempSync(join(tmpdir(), 'jnu-cli-exam-ics-cli-'));

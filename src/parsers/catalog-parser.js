@@ -1,3 +1,5 @@
+import { normalizeJnuScheduleText } from './location.js';
+
 /**
  * Parse JNU `kcbcx/modules/qxkcb/qxfbkccx.do` rows into normalized catalog entries.
  */
@@ -21,7 +23,7 @@ export function parseJnuCatalogRows(rows, { term } = {}) {
       campus: trimOrNull(row.XXXQDM_DISPLAY),
       teacher: trimOrNull(row.SKJS),
       classes: trimOrNull(row.SKBJ),
-      scheduleText: trimOrNull(row.YPSJDD),
+      scheduleText: normalizeJnuScheduleText(row.YPSJDD),
       capacity: toNum(row.KRL),
       enrolled: toNum(row.XKZRS),
       isGeneralElective: row.SFXGXK === '1' || row.SFXGXK === 1 || row.SFXGXK_DISPLAY === '是'

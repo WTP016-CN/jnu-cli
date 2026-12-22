@@ -13,7 +13,7 @@ function row(overrides = {}) {
     KSJC: '1',
     JSJC: '2',
     SKJS: '张老师,李老师',
-    JASMC: '教学楼B201',
+    JASMC: '番禺教学大楼201室',
     SKZC: '111111111111111100',
     ISTK: '0',
     XKWZSM: '',
@@ -59,7 +59,7 @@ test('parses JNU timetable fields, weeks, duplicates, and consecutive sections',
     classCode: '01',
     classSectionId: 'MATH101-01',
     teacher: '张老师,李老师',
-    location: '教学楼B201',
+    location: '番禺校区教学楼201室',
     campus: '番禺校区',
     department: '信息科学技术学院',
     weeks: Array.from({ length: 16 }, (_, index) => index + 1),
@@ -68,6 +68,7 @@ test('parses JNU timetable fields, weeks, duplicates, and consecutive sections',
   });
   assert.equal(entries[1].sections, '5');
   assert.equal(entries[2].courseName, '大学英语');
+  assert.equal(entries[2].location, '深圳校区教学楼A104室');
   assert.equal(entries[2].weeks.length, 8);
   assert.equal(entries[2].notes, '需携带耳机');
 });
