@@ -30,7 +30,7 @@ license: MIT
 1. **Unified Auth & JWXT (`icas.jnu.edu.cn` -> `jw.jnu.edu.cn` / subsystems)**:
    - Check status: `jnu-cli auth status`
    - If `loggedIn: false`, try `jnu-cli auth refresh` once; if it still returns `LOGIN_REQUIRED`, run `jnu-cli auth login` (opens `https://icas.jnu.edu.cn/cas/login`; pass `--service <name>` to open a target service URL directly so it auto-redirects to CAS) and ask the user to complete login in the opened browser window.
-   - Verified/adapted query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `notice list`, `notice view`, `duty list`, `duty view`, `profile`, `catalog`, `program`, `completion summary`, `ehall services`, `fee unpaid/paid/orders`, `mynet status`, `mynet pay`, `webvpn status`, `webvpn resources`, `library search`), while uncaptured commands (`grade credits`, `completion courses`, `jwxk`, `library holdings`) fail closed with `UPSTREAM_NOT_CAPTURED`.
+   - Verified/adapted query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `notice list`, `notice view`, `notice download`, `duty list`, `duty view`, `profile`, `catalog`, `program`, `completion summary`, `ehall services`, `fee unpaid/paid/orders`, `mynet status`, `mynet pay`, `webvpn status`, `webvpn resources`, `library search`), while uncaptured commands (`grade credits`, `completion courses`, `jwxk`, `library holdings`) fail closed with `UPSTREAM_NOT_CAPTURED`.
 2. **Library Discovery & OPAC (图书馆检索)**:
    - No login is required. `jnu-cli library search` uses the captured `lib.jnu.edu.cn`「四海搜索」unified discovery endpoint (`POST /gateway/articlesearch/api/search/asset-search@4`). `jnu-cli library holdings` (`libjz.jnu.edu.cn/opac/search`) still requires captured OPAC traffic and fails closed in real mode.
 3. **SILab (实验室安全管理系统 `silab.jnu.edu.cn`)**:
@@ -49,7 +49,7 @@ license: MIT
 | Current academic year/semester and teaching week | `jnu-cli term current` |
 | This week's timetable / a specific week or weekday | `jnu-cli course list [--term YYYY-N] [--week N] [--weekday 1..7]` |
 | Today's or a specific date's classes | `jnu-cli course today [--date YYYY-MM-DD]` |
-| Export timetable to `.ics` calendar | `jnu-cli course export-ics [--term YYYY-N] [--week N \| --from-week M --to-week N] [--out schedule.ics]` |
+| Export timetable to `.ics` calendar | `jnu-cli course export-ics [--term YYYY-N] [--week N \| --from-week M --to-week N] [--campus 校区] [--alarm MINUTES] [--out schedule.ics]` |
 | Semester grades, weighted GPA, and rank | `jnu-cli grade list [--term YYYY-N]` |
 | Credit completion overview & score distribution | `jnu-cli grade credits` |
 | Available exam weeks in a term | `jnu-cli exam weeks [--term YYYY-N]` |
@@ -58,6 +58,7 @@ license: MIT
 | Deferred-exam applications (缓考申请) | `jnu-cli exam deferred [--term YYYY-N] [--limit 20]` |
 | Campus portal notices list (需认证登录) | `jnu-cli notice list [--department 部门或代码] [--search 关键词] [--page 1] [--limit 20]` |
 | Read full campus notice content & attachments | `jnu-cli notice view [--id ID \| --url URL]` |
+| Download campus notice attachment or image | `jnu-cli notice download [--id ID [--index N] \| --url URL] --out PATH` |
 | Holiday duty units & upload status (`webapi4.jnu.edu.cn/jqzb/`) | `jnu-cli duty list [--category 分类] [--search 关键词] [--available] [--page 1] [--limit 100]` |
 | Holiday duty roster (staff, phones, mobiles, locations, leaders) | `jnu-cli duty view [--id 单位ID \| --unit 单位名称] [--teacher 姓名] [--date YYYY-MM-DD] [--search 关键词]` |
 | Graduation credit completion audit | `jnu-cli completion summary [--culture-type ID]` / `jnu-cli completion courses [--category 代码] [--search 关键词]` *(course-detail view uncaptured; fails closed in real mode)* |

@@ -94,19 +94,21 @@ const COMMANDS = {
     run: ({ options }) => withClient((client) => course.coursesOnDate(client, options))
   },
   'course export-ics': {
-    summary: 'Export timetable courses for a week or week range as an iCalendar (.ics) file or string.',
+    summary: 'Export timetable courses for a week or week range as an iCalendar (.ics) file or string using JNU campus bell times.',
     options: {
       term: { type: 'string' },
       week: { type: 'integer', min: 1, max: 30 },
       fromWeek: { type: 'integer', min: 1, max: 30 },
       toWeek: { type: 'integer', min: 1, max: 30 },
+      campus: { type: 'string' },
+      alarm: { type: 'integer', min: 0, max: 10080 },
       out: { type: 'string' },
       json: { type: 'boolean' }
     },
     run: ({ options }) => withClient((client) => course.exportCoursesIcs(client, options))
   },
   'grade list': {
-    summary: 'List course grades, computed weighted GPA, and official rank summary for a term.',
+    summary: 'List course grades and computed weighted GPA for a term.',
     options: {
       term: { type: 'string' },
       raw: { type: 'boolean' },
@@ -179,6 +181,17 @@ const COMMANDS = {
     },
     run: ({ options }) => notice.viewNotice(options)
   },
+  'notice download': {
+    summary: 'Download an attachment or image from www.jnu.edu.cn using the saved unified-auth session.',
+    options: {
+      id: { type: 'string' },
+      url: { type: 'string' },
+      index: { type: 'integer', min: 1, max: 100 },
+      out: { type: 'string' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => notice.downloadNoticeAttachment(options)
+  },
   'duty list': {
     summary: 'List JNU holiday duty units and upload status from webapi4.jnu.edu.cn/jqzb/ (requires unified-auth login).',
     options: {
@@ -227,14 +240,26 @@ const COMMANDS = {
     summary: 'List selectable courses in jwxk.jnu.edu.cn (read-only).',
     options: {
       roundId: { type: 'string' },
+      type: { type: 'string' },
       search: { type: 'string' },
       category: { type: 'string' },
       campus: { type: 'string' },
+      page: { type: 'integer', min: 1, max: 1000 },
       limit: { type: 'integer', min: 1, max: 200 },
       raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
     run: ({ options }) => jwxk.listSelectableCourses(options)
+  },
+  'jwxk detail': {
+    summary: 'View teaching class detail, schedule/exam slots, and enrollment limits in jwxk.jnu.edu.cn (read-only).',
+    options: {
+      classId: { type: 'string' },
+      roundId: { type: 'string' },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => jwxk.getJwxkClassDetail(options)
   },
   'ehall services': {
     summary: 'List student-facing services from JNU Online Service Hall (ehall.jnu.edu.cn).',
@@ -310,7 +335,7 @@ const COMMANDS = {
     run: ({ options }) => withClient((client) => catalog.searchCatalog(client, options), { apps: ['kcbcx'] })
   },
   'profile view': {
-    summary: 'View student academic record (我的学籍) and academic warning (学业预警) counts.',
+    summary: 'View redacted student academic record (我的学籍) from JWXT.',
     options: {
       raw: { type: 'boolean' },
       json: { type: 'boolean' }

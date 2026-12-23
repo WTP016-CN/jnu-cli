@@ -54,6 +54,8 @@ test('parses JNU timetable fields, weeks, duplicates, and consecutive sections',
     startSection: 1,
     endSection: 3,
     sections: '1-3',
+    startTime: '08:30',
+    endTime: '11:15',
     courseName: '高等数学',
     courseCode: 'MATH101',
     classCode: '01',
@@ -67,10 +69,32 @@ test('parses JNU timetable fields, weeks, duplicates, and consecutive sections',
     isAdjusted: false
   });
   assert.equal(entries[1].sections, '5');
+  assert.equal(entries[1].startTime, '13:05');
+  assert.equal(entries[1].endTime, '13:50');
   assert.equal(entries[2].courseName, '大学英语');
   assert.equal(entries[2].location, '深圳校区教学楼A104室');
+  assert.equal(entries[2].startTime, '10:30');
+  assert.equal(entries[2].endTime, '12:10');
   assert.equal(entries[2].weeks.length, 8);
   assert.equal(entries[2].notes, '需携带耳机');
+});
+
+test('computes campus-specific startTime and endTime across all JNU campus schedules', () => {
+  const entries = parseJnuTimetableRows([
+    row({ KCM: '石牌课', KSJC: '11', JSJC: '13', XXXQDM_DISPLAY: '石牌校区', JASMC: '校本部教学大楼101室' }),
+    row({ KCM: '华文课', SKXQ: '2', KSJC: '10', JSJC: '12', XXXQDM_DISPLAY: '华文校区', JASMC: '华文第1教楼201' }),
+    row({ KCM: '深圳课', SKXQ: '3', KSJC: '9', JSJC: '10', XXXQDM_DISPLAY: null, JASMC: '教学楼A201' }),
+    row({ KCM: '北京华文课', SKXQ: '4', KSJC: '1', JSJC: '2', XXXQDM_DISPLAY: '北京华文学院', JASMC: '（北京华文）301室' })
+  ], { term: '2026-1', week: 8 });
+
+  assert.equal(entries[0].startTime, '19:00');
+  assert.equal(entries[0].endTime, '21:35');
+  assert.equal(entries[1].startTime, '18:30');
+  assert.equal(entries[1].endTime, '21:05');
+  assert.equal(entries[2].startTime, '18:00');
+  assert.equal(entries[2].endTime, '19:40');
+  assert.equal(entries[3].startTime, null);
+  assert.equal(entries[3].endTime, null);
 });
 
 test('filters rows using SKZC and keeps non-contiguous sections separate', () => {

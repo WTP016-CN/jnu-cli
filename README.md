@@ -72,9 +72,9 @@ jnu-cli auth status
 | | `jnu-cli auth refresh [--service <name>]` | 可用：从本地浏览器 Profile 静默续期统一认证或直接重入 `--service` 目标站点 |
 | | `jnu-cli auth logout` | 可用：清除本机保存的 `session.json` 与浏览器 Profile |
 | 学期校历 | `jnu-cli term current [--term YYYY-N]` | 已适配并验证：查询当前学年学期与当前教学周 |
-| 个人课表 | `jnu-cli course today [--date YYYY-MM-DD]` | 已适配并验证：查询今天或指定日期的课程安排 |
-| | `jnu-cli course list [--term YYYY-N] [--week N] [--weekday 1..7]` | 已适配并验证：查询指定学期、教学周、星期的课表 |
-| | `jnu-cli course export-ics [--week N \| --from-week M --to-week N] [--out a.ics]` | 已适配并验证：导出 RFC 5545 `.ics` 日历文件 |
+| 个人课表 | `jnu-cli course today [--date YYYY-MM-DD]` | 已适配并验证：查询今天或指定日期的课程安排（含各校区对应节次上下课时间） |
+| | `jnu-cli course list [--term YYYY-N] [--week N] [--weekday 1..7]` | 已适配并验证：查询指定学期、教学周、星期的课表（含各校区对应节次上下课时间） |
+| | `jnu-cli course export-ics [--week N \| --from-week M --to-week N] [--campus 校区] [--alarm 分钟] [--out a.ics]` | 已适配并验证：按暨南大学各校区作息时间表导出 RFC 5545 `.ics` 日历文件（含 `VTIMEZONE` 与可选提前提醒） |
 | 成绩与学分 | `jnu-cli grade list [--term YYYY-N]` | 已适配并验证：查询学期成绩单与绩点汇总 |
 | | `jnu-cli grade credits` | 需抓包：查询毕业学分修读进度与分数段分布（真实模式失败关闭） |
 | 考试安排 | `jnu-cli exam weeks [--term YYYY-N]` | 已适配并验证：查询学期内设置的考试周 |
@@ -83,6 +83,7 @@ jnu-cli auth status
 | | `jnu-cli exam deferred [--term YYYY-N] [--limit 20]` | 已按抓包适配（待真实验证）：查询缓考申请记录与申请开放配置 |
 | 校内通知 | `jnu-cli notice list [--department 部门或代码] [--search 关键词] [--page 1] [--limit 20]` | 已适配并验证：查询校内通知列表（`www.jnu.edu.cn/tz/list.psp` 及 52 个部门子栏目直达分页，需统一认证会话，保留置顶顺序并返回分页元数据） |
 | | `jnu-cli notice view [--id ID \| --url URL]` | 已适配并验证：读取指定校内通知的正文文本、附件下载链接与图片链接 |
+| | `jnu-cli notice download [--id ID [--index 1] \| --url URL] --out 路径` | 已按抓包适配（复用已验证通知会话）：复用 `www.jnu.edu.cn` 统一认证会话下载通知附件或图片到本地文件/目录 |
 | 假期值班 | `jnu-cli duty list [--category 分类] [--search 关键词] [--available] [--page 1] [--limit 100]` | 已按抓包适配（待真实验证）：列出当前假期各单位值班表目录与上传状态（`webapi4.jnu.edu.cn/jqzb/`，加 `--available` 仅看已上传单位） |
 | | `jnu-cli duty view [--id 单位ID \| --unit 单位名称] [--teacher 姓名] [--date YYYY-MM-DD] [--search 关键词]` | 已按抓包适配（待真实验证）：查询指定单位的值班日期、值班人员、固话、手机号、值班地点、带班领导及单位备注 |
 | 毕业审核 | `jnu-cli completion summary [--culture-type ID]` | 已按抓包适配（待真实验证）：查询学业完成情况与课程组修读学分 |
@@ -144,6 +145,8 @@ $ jnu-cli course today
         "startSection": 1,
         "endSection": 2,
         "sections": "1-2",
+        "startTime": "08:30",
+        "endTime": "10:10",
         "courseName": "数据结构与算法",
         "teacher": "张老师",
         "location": "番禺校区教学楼N201",

@@ -19,7 +19,7 @@ import { run } from '../src/main.js';
 import { listDutySchedules, viewDutyRoster } from '../src/modules/duty.js';
 import { listEhallServices } from '../src/modules/ehall.js';
 import { buildLibrarySearchBody, searchLibrary } from '../src/modules/library.js';
-import { listNotices, viewNotice } from '../src/modules/notice.js';
+import { downloadNoticeAttachment, listNotices, viewNotice } from '../src/modules/notice.js';
 import { getWebvpnStatus, listWebvpnResources } from '../src/modules/webvpn.js';
 import {
   buildDutyUnitUrl,
@@ -37,8 +37,10 @@ import {
   parseNoticeDetailHtml,
   parseNoticeListHtml,
   parseNoticeListPage,
+  resolveNoticeAttachmentUrl,
   resolveNoticeDepartment,
-  resolveNoticeDetailTarget
+  resolveNoticeDetailTarget,
+  sanitizeDownloadFilename
 } from '../src/parsers/notice-parser.js';
 import {
   parseWebvpnPortalGroups,
@@ -1195,6 +1197,150 @@ test('CLI contract: notice list department route and notice view succeed in mock
   const loggedOut = await invoke(['notice', 'view', '--id', '2026/1023/c2619a100001'], { JNU_MOCK_LOGGED_OUT: '1' });
   assert.equal(loggedOut.code, 3);
   assert.equal(loggedOut.body.error.code, 'LOGIN_REQUIRED');
+
+  const dlDir = mkdtempSync(join(tmpdir(), 'jnu-cli-notice-dl-'));
+  try {
+    const byId = await invoke(['notice', 'download', '--id', '2026/1023/c2619a100001', '--out', dlDir]);
+    assert.equal(byId.code, 0);
+    assert.equal(byId.body.data.noticeId, '2026/1023/c2619a100001');
+    assert.equal(byId.body.data.attachmentIndex, 1);
+    assert.equal(byId.body.data.fileName, '附件1：海外交流申报指南.docx');
+    assert.equal(byId.body.data.bytes, Buffer.from('UEsDBBQAAAAIAAA=', 'base64').length);
+    assert.deepEqual(readFileSync(byId.body.data.file), Buffer.from('UEsDBBQAAAAIAAA=', 'base64'));
+
+    const explicitFile = join(dlDir, 'custom.png');
+    const byUrl = await invoke([
+      'notice', 'download',
+      '--url', 'https://www.jnu.edu.cn/_upload/article/images/mock/flow_d.png',
+      '--out', explicitFile
+    ]);
+    assert.equal(byUrl.code, 0);
+    assert.equal(byUrl.body.data.file, explicitFile);
+    assert.equal(byUrl.body.data.contentType, 'image/png');
+    assert.deepEqual(readFileSync(explicitFile), Buffer.from('iVBORw0KGgo=', 'base64'));
+
+    const missingOut = await invoke(['notice', 'download', '--id', '2026/1023/c2619a100001']);
+    assert.equal(missingOut.code, 2);
+    assert.equal(missingOut.body.error.code, 'INVALID_ARGUMENT');
+
+    const badIndex = await invoke(['notice', 'download', '--id', '2026/1023/c2619a100001', '--index', '2', '--out', dlDir]);
+    assert.equal(badIndex.code, 2);
+    assert.equal(badIndex.body.error.code, 'INVALID_ARGUMENT');
+  } finally {
+    rmSync(dlDir, { recursive: true, force: true });
+  }
+});
+
+test('notice download validates URLs, sanitizes filenames, and replays CAS binary download in real mode', async () => {
+  assert.equal(
+    resolveNoticeAttachmentUrl('/_upload/article/files/ab/cd/guide.pdf').fetchUrl,
+    'https://www.jnu.edu.cn/_upload/article/files/ab/cd/guide.pdf'
+  );
+  assert.throws(() => resolveNoticeAttachmentUrl('https://evil.example.com/a.pdf'), { code: 'INVALID_ARGUMENT' });
+  assert.throws(() => resolveNoticeAttachmentUrl('https://www.jnu.edu.cn/2026/1023/c2619a1/page.psp'), { code: 'INVALID_ARGUMENT' });
+  assert.throws(() => resolveNoticeAttachmentUrl('https://www.jnu.edu.cn/_upload/../secret.pdf'), { code: 'INVALID_ARGUMENT' });
+
+  assert.equal(
+    sanitizeDownloadFilename('附件1: 申报/指南', { extensionSource: 'guide.docx' }),
+    '附件1_ 申报_指南.docx'
+  );
+  assert.equal(sanitizeDownloadFilename('..', { fallbackName: 'report.pdf' }), 'report.pdf');
+
+  const prevEnv = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+  const outDir = mkdtempSync(join(tmpdir(), 'jnu-cli-notice-real-dl-'));
+  try {
+    const casOnlyState = {
+      cookies: [{ name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 }]
+    };
+    const seenUrls = [];
+    const filePayload = Buffer.from('%PDF-1.7\nmock-pdf-body');
+    const detailHtml = `
+      <html><head><title>暨南大学</title></head><body>
+        <div class="informationTitle"><h3>测试通知</h3></div>
+        <div class="informationContent">
+          <p>正文内容</p>
+          <a href="/_upload/article/files/test/notice-guide.pdf">附件1 指南</a>
+        </div>
+      </body></html>
+    `;
+
+    const fetchImpl = async (url, init = {}) => {
+      seenUrls.push(String(url));
+      const parsed = new URL(url);
+      if (parsed.hostname === 'www.jnu.edu.cn' && parsed.pathname === '/tz/list.psp' && !String(init.headers?.Cookie ?? '').includes('JSESSIONID=')) {
+        if (parsed.searchParams.get('ticket') === 'ST-mock-dl') {
+          return new Response('<html><div class="xnReportContent"></div></html>', {
+            status: 200,
+            headers: {
+              'content-type': 'text/html',
+              'set-cookie': 'JSESSIONID=portal-dl-ok; Path=/; HttpOnly'
+            }
+          });
+        }
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=http%3A%2F%2Fwww.jnu.edu.cn%2Ftz%2Flist.psp' }
+        });
+      }
+      if (parsed.hostname === 'icas.jnu.edu.cn') {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'http://www.jnu.edu.cn/tz/list.psp?ticket=ST-mock-dl' }
+        });
+      }
+      if (parsed.hostname === 'www.jnu.edu.cn' && parsed.pathname === '/2026/1223/c2619a555/page.psp') {
+        return new Response(detailHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+      }
+      if (parsed.hostname === 'www.jnu.edu.cn' && parsed.pathname === '/_upload/article/files/test/notice-guide.pdf') {
+        return new Response(filePayload, {
+          status: 200,
+          headers: {
+            'content-type': 'application/pdf',
+            'content-disposition': "attachment; filename*=UTF-8''notice-guide.pdf"
+          }
+        });
+      }
+      return new Response('not found', { status: 404 });
+    };
+
+    const result = await downloadNoticeAttachment({
+      id: '2026/1223/c2619a555',
+      out: outDir,
+      state: casOnlyState,
+      fetchImpl,
+      persist: false
+    });
+    assert.equal(result.noticeId, '2026/1223/c2619a555');
+    assert.equal(result.fileName, '附件1 指南.pdf');
+    assert.equal(result.contentType, 'application/pdf');
+    assert.equal(result.bytes, filePayload.length);
+    assert.deepEqual(readFileSync(result.file), filePayload);
+    // HTTPS upgrade preserved during CAS exchange and single session shared across detail + binary
+    assert.ok(seenUrls.includes('https://www.jnu.edu.cn/tz/list.psp?ticket=ST-mock-dl'));
+    assert.equal(seenUrls.filter((u) => u.includes('icas.jnu.edu.cn')).length, 1);
+
+    // Login HTML returned for a file URL triggers LOGIN_REQUIRED
+    const portalOnlyState = {
+      cookies: [{ name: 'JSESSIONID', value: 'stale', domain: 'www.jnu.edu.cn', path: '/', expires: -1 }]
+    };
+    await assert.rejects(
+      () => downloadNoticeAttachment({
+        url: 'https://www.jnu.edu.cn/_upload/article/files/test/notice-guide.pdf',
+        out: join(outDir, 'fail.pdf'),
+        state: portalOnlyState,
+        fetchImpl: async () => new Response('<html><head><title>统一身份认证</title></head><body>login</body></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' }
+        }),
+        persist: false
+      }),
+      { code: 'LOGIN_REQUIRED' }
+    );
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+    if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;
+  }
 });
 
 test('duty-parser parses webapi4.jnu.edu.cn/jqzb directory (--!> comments) and 9-column getUnits.php rosters', () => {

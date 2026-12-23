@@ -1,19 +1,26 @@
-const DEFAULT_SECTION_TIMES = {
-  1: { startTime: '08:00', endTime: '08:45' },
-  2: { startTime: '08:55', endTime: '09:40' },
-  3: { startTime: '10:10', endTime: '10:55' },
-  4: { startTime: '11:05', endTime: '11:50' },
-  5: { startTime: '14:20', endTime: '15:05' },
-  6: { startTime: '15:15', endTime: '16:00' },
-  7: { startTime: '16:30', endTime: '17:15' },
-  8: { startTime: '17:25', endTime: '18:10' },
-  9: { startTime: '19:00', endTime: '19:45' },
-  10: { startTime: '19:55', endTime: '20:40' },
-  11: { startTime: '20:50', endTime: '21:35' }
-};
+import {
+  DEFAULT_CAMPUS_SCHEDULE_KEY,
+  JNU_CAMPUS_SCHEDULES,
+  getCampusSectionTimes,
+  resolveSectionTimeRange
+} from './section-times.js';
 
-export function normalizeSectionTimes(rows) {
-  const map = { ...DEFAULT_SECTION_TIMES };
+const DEFAULT_SECTION_TIMES = JNU_CAMPUS_SCHEDULES[DEFAULT_CAMPUS_SCHEDULE_KEY].sections;
+
+const SHANGHAI_VTIMEZONE_LINES = Object.freeze([
+  'BEGIN:VTIMEZONE',
+  'TZID:Asia/Shanghai',
+  'BEGIN:STANDARD',
+  'DTSTART:19700101T000000',
+  'TZOFFSETFROM:+0800',
+  'TZOFFSETTO:+0800',
+  'TZNAME:CST',
+  'END:STANDARD',
+  'END:VTIMEZONE'
+]);
+
+export function normalizeSectionTimes(rows, { campus } = {}) {
+  const map = { ...(getCampusSectionTimes(campus, { fallback: true }) ?? DEFAULT_SECTION_TIMES) };
   if (Array.isArray(rows)) {
     for (const row of rows) {
       const num = Number(row?.sectionNumber);
@@ -28,9 +35,10 @@ export function normalizeSectionTimes(rows) {
 /**
  * Build an RFC 5545 iCalendar (.ics) string in Asia/Shanghai local time from
  * normalized course entries (each with date YYYY-MM-DD, startSection, endSection).
+ * Uses each entry's JNU campus bell schedule by default, or an explicit `campus`
+ * / `sectionTimes` override when provided.
  */
-export function buildCourseIcs(entries, { sectionTimes, calendarName = 'JNU 课表' } = {}) {
-  const times = sectionTimes ?? DEFAULT_SECTION_TIMES;
+export function buildCourseIcs(entries, { sectionTimes, campus, calendarName = 'JNU 课表', alarmMinutes } = {}) {
   const stamp = formatUtcTimestamp(new Date());
   const lines = [
     'BEGIN:VCALENDAR',
@@ -39,22 +47,63 @@ export function buildCourseIcs(entries, { sectionTimes, calendarName = 'JNU 课�
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcs(calendarName)}`,
-    'X-WR-TIMEZONE:Asia/Shanghai'
+    'X-WR-TIMEZONE:Asia/Shanghai',
+    ...SHANGHAI_VTIMEZONE_LINES
   ];
 
+  const validAlarm = Number.isInteger(alarmMinutes) && alarmMinutes > 0 ? alarmMinutes : null;
+  const seenUids = new Map();
+  const skipped = [];
   let eventCount = 0;
-  for (const entry of entries) {
-    if (!entry?.date || !/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) continue;
-    const startClock = times[entry.startSection]?.startTime ?? DEFAULT_SECTION_TIMES[1].startTime;
-    const endClock = times[entry.endSection]?.endTime ?? times[entry.startSection]?.endTime ?? DEFAULT_SECTION_TIMES[1].endTime;
-    const dtStart = toLocalDateTime(entry.date, startClock);
-    const dtEnd = toLocalDateTime(entry.date, endClock);
-    const uid = `${entry.term ?? 'term'}-w${entry.week ?? 0}-d${entry.weekday}-${entry.startSection}-${entry.endSection}-${hashUid(entry.courseName + (entry.classCode ?? ''))}@jnu-cli`;
+
+  for (const entry of entries ?? []) {
+    if (!entry || typeof entry !== 'object') continue;
+    if (!isValidIsoDate(entry.date)) {
+      skipped.push({
+        courseName: entry.courseName ?? null,
+        courseCode: entry.courseCode ?? null,
+        date: entry.date ?? null,
+        reason: entry.date ? 'invalid-date' : 'missing-date'
+      });
+      continue;
+    }
+
+    const timeRange = sectionTimes
+      ? resolveSectionTimeRange(entry.startSection, entry.endSection, { sectionTimes })
+      : (campus
+          ? resolveSectionTimeRange(entry.startSection, entry.endSection, { campus })
+          : resolveSectionTimeRange(entry.startSection, entry.endSection, {
+              campus: entry.campus,
+              location: entry.location,
+              fallback: true
+            }));
+
+    if (!timeRange) {
+      skipped.push({
+        courseName: entry.courseName ?? null,
+        courseCode: entry.courseCode ?? null,
+        date: entry.date,
+        sections: entry.sections ?? `${entry.startSection ?? ''}-${entry.endSection ?? ''}`,
+        campus: campus ?? entry.campus ?? null,
+        reason: 'unsupported-section'
+      });
+      continue;
+    }
+
+    const dtStart = toLocalDateTime(entry.date, timeRange.startTime);
+    const dtEnd = toLocalDateTime(entry.date, timeRange.endTime);
+    const baseUid = `${sanitizeUidPart(entry.term ?? 'term')}-w${entry.week ?? 0}-d${entry.weekday ?? 0}-${entry.startSection}-${entry.endSection}-${hashUid(`${entry.courseName ?? ''}|${entry.classCode ?? ''}|${entry.location ?? ''}`)}`;
+    const dupCount = seenUids.get(baseUid) ?? 0;
+    seenUids.set(baseUid, dupCount + 1);
+    const uid = `${dupCount === 0 ? baseUid : `${baseUid}-${dupCount + 1}`}@jnu-cli`;
+
     const descParts = [
       entry.teacher ? `教师: ${entry.teacher}` : null,
       entry.sections ? `节次: 第${entry.sections}节` : null,
       entry.week ? `周次: 第${entry.week}周` : null,
-      entry.classCode ? `教学班: ${entry.classCode}` : null
+      entry.campus ? `校区: ${entry.campus}` : null,
+      entry.classCode ? `教学班: ${entry.classCode}` : null,
+      entry.notes ? `备注: ${entry.notes}` : null
     ].filter(Boolean);
 
     lines.push(
@@ -66,13 +115,22 @@ export function buildCourseIcs(entries, { sectionTimes, calendarName = 'JNU 课�
       `SUMMARY:${escapeIcs(entry.courseName)}`,
       ...(entry.location ? [`LOCATION:${escapeIcs(entry.location)}`] : []),
       ...(descParts.length ? [`DESCRIPTION:${escapeIcs(descParts.join('\n'))}`] : []),
+      ...(validAlarm
+        ? [
+            'BEGIN:VALARM',
+            'ACTION:DISPLAY',
+            `DESCRIPTION:${escapeIcs(`上课提醒: ${entry.courseName || entry.courseCode || '课程'}`)}`,
+            `TRIGGER:-PT${validAlarm}M`,
+            'END:VALARM'
+          ]
+        : []),
       'END:VEVENT'
     );
     eventCount += 1;
   }
 
   lines.push('END:VCALENDAR');
-  return { ics: `${lines.join('\r\n')}\r\n`, eventCount };
+  return { ics: `${lines.join('\r\n')}\r\n`, eventCount, skipped };
 }
 
 /**
@@ -89,15 +147,7 @@ export function buildExamIcs(entries, { calendarName = 'JNU 考试安排', alarm
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcs(calendarName)}`,
     'X-WR-TIMEZONE:Asia/Shanghai',
-    'BEGIN:VTIMEZONE',
-    'TZID:Asia/Shanghai',
-    'BEGIN:STANDARD',
-    'DTSTART:19700101T000000',
-    'TZOFFSETFROM:+0800',
-    'TZOFFSETTO:+0800',
-    'TZNAME:CST',
-    'END:STANDARD',
-    'END:VTIMEZONE'
+    ...SHANGHAI_VTIMEZONE_LINES
   ];
 
   const validAlarm = Number.isInteger(alarmMinutes) && alarmMinutes > 0 ? alarmMinutes : null;

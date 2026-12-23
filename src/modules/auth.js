@@ -60,7 +60,8 @@ export async function login({ browser, service, timeoutMs = LOGIN_TIMEOUT_MS } =
         hint: 'Run `jnu-cli auth login` again (use `--timeout <seconds>` for more time).'
       });
     }
-    const saved = await exportSession(context, launched.browser.id);
+    const jwxk = await extractJwxkSession(context);
+    const saved = await exportSession(context, launched.browser.id, { jwxk });
     return {
       loggedIn: true,
       entryUrl,
@@ -102,7 +103,8 @@ export async function refresh({ browser, service } = {}) {
         details: { finalHost: safeHost(page.url()) }
       });
     }
-    const saved = await exportSession(context, launched.browser.id);
+    const jwxk = await extractJwxkSession(context);
+    const saved = await exportSession(context, launched.browser.id, { jwxk });
     return {
       loggedIn: true,
       refreshed: true,
@@ -186,11 +188,15 @@ async function waitForSession(context, page, { targetUrl = null, timeoutMs } = {
   const jwxtHost = safeHost(JWXT_ORIGIN);
   const icasHost = safeHost(ICAS_ORIGIN);
   let closed = false;
+  let jwxkAppPolls = 0;
   context.once('close', () => { closed = true; });
 
   while (Date.now() < deadline) {
     if (closed || page.isClosed()) return 'closed';
     const currentHost = safeHost(page.url());
+    if (currentHost !== 'jwxk.jnu.edu.cn') {
+      jwxkAppPolls = 0;
+    }
     if (!targetHost) {
       const icasCookies = await context.cookies([ICAS_ORIGIN]).catch(() => []);
       if (hasCasSession(icasCookies)) {
@@ -219,6 +225,66 @@ async function waitForSession(context, page, { targetUrl = null, timeoutMs } = {
         }
       } catch {
         // keep waiting
+      }
+    } else if (targetHost === 'jwxk.jnu.edu.cn' && currentHost === 'jwxk.jnu.edu.cn') {
+      const storage = await readJwxkStorageFromPage(page);
+      if (storage?.token) {
+        if (!storage.studentCode) {
+          await sleep(800);
+        }
+        return 'authenticated';
+      }
+      if (isJwxkAppUrl(page.url())) {
+        const allCookies = await context.cookies().catch(() => []);
+        if (hasHostSession(allCookies, 'jwxk.jnu.edu.cn', { exactHost: true })) {
+          await sleep(800);
+          if (closed || page.isClosed()) return 'closed';
+          if (safeHost(page.url()) === 'jwxk.jnu.edu.cn' && isJwxkAppUrl(page.url())) {
+            const afterWait = await readJwxkStorageFromPage(page);
+            if (afterWait?.token) {
+              return 'authenticated';
+            }
+            if (afterWait?.studentCode) {
+              try {
+                const jwxkCookies = await context.cookies(['https://jwxk.jnu.edu.cn']).catch(() => []);
+                const cookieToken = jwxkCookies.find((c) => c?.name === 'token' && c.value)?.value ?? null;
+                const response = await context.request.get(
+                  `https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/student/${encodeURIComponent(afterWait.studentCode)}.do?timestamp=${Date.now()}`,
+                  {
+                    headers: {
+                      'X-Requested-With': 'XMLHttpRequest',
+                      Accept: 'application/json',
+                      Referer: 'https://jwxk.jnu.edu.cn/',
+                      ...(cookieToken ? { token: cookieToken } : {})
+                    },
+                    maxRedirects: 0,
+                    timeout: 10000
+                  }
+                );
+                if (response.ok()) {
+                  const json = await response.json().catch(() => null);
+                  if (json?.code === '1') return 'authenticated';
+                }
+              } catch {
+                // keep waiting
+              }
+            } else {
+              const isLoginPage = await page.evaluate(() => {
+                const title = document.title || '';
+                const hasAuthForm = Boolean(
+                  document.querySelector('form[action*="cas/login"], form[action*="icas.jnu.edu.cn"]')
+                );
+                return hasAuthForm || /统一身份认证|Central Authentication Service|用户登录|单点登录/i.test(title);
+              }).catch(() => true);
+              if (!isLoginPage) {
+                jwxkAppPolls += 1;
+                if (jwxkAppPolls >= 2) {
+                  return 'authenticated';
+                }
+              }
+            }
+          }
+        }
       }
     } else if (targetHost === 'cw.jnu.edu.cn' && currentHost === 'cw.jnu.edu.cn') {
       try {
@@ -350,7 +416,7 @@ async function waitForSession(context, page, { targetUrl = null, timeoutMs } = {
   return 'timeout';
 }
 
-async function exportSession(context, browserId) {
+async function exportSession(context, browserId, { jwxk = null } = {}) {
   const existing = await loadState().catch(() => null);
   const storage = await context.storageState();
   const nowSeconds = Date.now() / 1000;
@@ -367,8 +433,119 @@ async function exportSession(context, browserId) {
     merged.set(cookieKey(cookie), cookie);
   }
   const cookies = [...merged.values()];
-  const file = await saveState({ browser: browserId, savedAt: new Date().toISOString(), cookies, origins: [] });
+  const nextJwxk = jwxk ?? (existing?.jwxk && typeof existing.jwxk === 'object' ? existing.jwxk : undefined);
+  const file = await saveState({
+    browser: browserId,
+    savedAt: new Date().toISOString(),
+    cookies,
+    origins: [],
+    ...(nextJwxk ? { jwxk: nextJwxk } : {})
+  });
   return { file, count: cookies.length };
+}
+
+async function extractJwxkSession(context) {
+  let pages = [];
+  try {
+    pages = context.pages();
+  } catch {
+    return null;
+  }
+  let token = null;
+  let studentCode = null;
+  for (const candidatePage of pages) {
+    if (!candidatePage || candidatePage.isClosed()) continue;
+    if (safeHost(candidatePage.url()) !== 'jwxk.jnu.edu.cn') continue;
+    const meta = await readJwxkStorageFromPage(candidatePage);
+    if (!meta) continue;
+    if (meta.token && meta.studentCode) {
+      return {
+        token: meta.token,
+        studentCode: meta.studentCode,
+        savedAt: new Date().toISOString()
+      };
+    }
+    if (!token && meta.token) token = meta.token;
+    if (!studentCode && meta.studentCode) studentCode = meta.studentCode;
+  }
+  if (!token && !studentCode) return null;
+  return {
+    token,
+    studentCode,
+    savedAt: new Date().toISOString()
+  };
+}
+
+async function readJwxkStorageFromPage(page) {
+  try {
+    const raw = await page.evaluate(() => ({
+      token: window.sessionStorage?.getItem('token') || window.localStorage?.getItem('token') || null,
+      studentCode: window.sessionStorage?.getItem('studentCode') || window.localStorage?.getItem('studentCode') || null,
+      studentInfo: window.sessionStorage?.getItem('studentInfo') || window.localStorage?.getItem('studentInfo') || null
+    }));
+    return parseJwxkStorage(raw);
+  } catch {
+    return null;
+  }
+}
+
+function parseJwxkStorage(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const token = normalizeStoredString(raw.token);
+  let studentCode = normalizeStoredString(raw.studentCode);
+  if (!studentCode && raw.studentInfo) {
+    let info = raw.studentInfo;
+    if (typeof info === 'string') {
+      try {
+        info = JSON.parse(info);
+      } catch {
+        info = null;
+      }
+    }
+    if (info && typeof info === 'object') {
+      studentCode = normalizeStoredString(
+        info.code
+          ?? info.number
+          ?? info.studentCode
+          ?? info.xh
+          ?? info.data?.code
+          ?? info.data?.number
+          ?? info.data?.studentCode
+          ?? info.data?.xh
+      );
+    }
+  }
+  if (!token && !studentCode) return null;
+  return { token, studentCode };
+}
+
+function normalizeStoredString(value) {
+  if (value === undefined || value === null) return null;
+  let text = String(value).trim();
+  if (!text) return null;
+  if (
+    (text.startsWith('"') && text.endsWith('"'))
+    || (text.startsWith("'") && text.endsWith("'"))
+  ) {
+    try {
+      const parsed = JSON.parse(text);
+      if (typeof parsed === 'string') text = parsed.trim();
+    } catch {
+      text = text.slice(1, -1).trim();
+    }
+  }
+  if (!text || text === 'null' || text === 'undefined') return null;
+  return text;
+}
+
+function isJwxkAppUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.host.toLowerCase() === 'jwxk.jnu.edu.cn'
+      && parsed.pathname.toLowerCase().startsWith('/xsxkapp/');
+  } catch {
+    return false;
+  }
 }
 
 function cookieKey(cookie) {

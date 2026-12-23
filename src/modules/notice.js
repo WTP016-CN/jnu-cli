@@ -1,4 +1,7 @@
-import { CliError } from '../lib/errors.js';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+
+import { CliError, invalidArgument } from '../lib/errors.js';
 import { withServiceSession } from '../lib/http-session.js';
 import { isMockMode, readMockRoute } from '../lib/mock.js';
 import {
@@ -7,8 +10,10 @@ import {
   buildNoticeListUrl,
   parseNoticeDetailHtml,
   parseNoticeListPage,
+  resolveNoticeAttachmentUrl,
   resolveNoticeDepartment,
-  resolveNoticeDetailTarget
+  resolveNoticeDetailTarget,
+  sanitizeDownloadFilename
 } from '../parsers/notice-parser.js';
 
 export const NOTICE_HOST = 'www.jnu.edu.cn';
@@ -164,6 +169,188 @@ export async function viewNotice({
     imageCount: detail.images.length,
     ...(raw ? { raw: html } : {})
   };
+}
+
+export async function downloadNoticeAttachment({
+  id,
+  url,
+  index = 1,
+  out,
+  state,
+  fetchImpl,
+  persist = true
+} = {}) {
+  const outText = out === undefined || out === null ? '' : String(out).trim();
+  if (!outText) {
+    throw invalidArgument('Missing --out <file-or-dir> for `jnu-cli notice download`.');
+  }
+
+  const hasId = id !== undefined && id !== null && String(id).trim() !== '';
+  const hasUrl = url !== undefined && url !== null && String(url).trim() !== '';
+  if (hasId && hasUrl) {
+    throw invalidArgument('Pass either --id or --url, not both.', {
+      hint: 'Use `--id <noticeId> [--index N] --out <path>` or `--url <attachmentUrl> --out <path>`.'
+    });
+  }
+  if (!hasId && !hasUrl) {
+    throw invalidArgument('Provide --id or --url to download a campus notice attachment.', {
+      hint: 'Run `jnu-cli notice view --id <id>` first to inspect available attachments.'
+    });
+  }
+
+  const attachmentIndex = Number(index ?? 1);
+  if (!Number.isInteger(attachmentIndex) || attachmentIndex < 1) {
+    throw invalidArgument(`Invalid --index "${index}". Pass a 1-based attachment index.`);
+  }
+
+  const detailTarget = hasId ? resolveNoticeDetailTarget({ id }) : null;
+  const directTarget = hasUrl ? resolveNoticeAttachmentUrl(url) : null;
+
+  let noticeMeta = null;
+  let suggestedName = directTarget?.defaultName ?? null;
+  let downloaded;
+
+  const resolveAttachmentFromDetailHtml = (html, detailUrl) => {
+    const detail = parseNoticeDetailHtml(html, { url: detailUrl });
+    if (!detail.title && !detail.content) {
+      throw new CliError('UPSTREAM_CHANGED', 'Could not parse notice title or body from www.jnu.edu.cn page.', {
+        hint: 'Verify the notice id/url or capture current traffic with `jnu-cli dev capture --service notice`.'
+      });
+    }
+    if (detail.attachments.length === 0) {
+      throw new CliError('UPSTREAM_ERROR', 'This campus notice has no downloadable attachments.', {
+        hint: detail.images.length > 0
+          ? 'This notice has embedded images; run `jnu-cli notice view` and pass an image URL via `--url` if needed.'
+          : 'Run `jnu-cli notice view` to inspect the notice content.',
+        details: {
+          id: detail.id ?? detailTarget.id,
+          title: detail.title,
+          imageCount: detail.images.length
+        }
+      });
+    }
+    if (attachmentIndex > detail.attachments.length) {
+      throw invalidArgument(
+        `Attachment --index ${attachmentIndex} is out of range (this notice has ${detail.attachments.length} attachment(s)).`,
+        {
+          attachments: detail.attachments.map((item, i) => ({ index: i + 1, name: item.name, url: item.url }))
+        }
+      );
+    }
+    const chosen = detail.attachments[attachmentIndex - 1];
+    noticeMeta = {
+      noticeId: detail.id ?? detailTarget.id,
+      noticeTitle: detail.title,
+      attachmentIndex,
+      attachmentName: chosen.name
+    };
+    const attachmentTarget = resolveNoticeAttachmentUrl(chosen.url);
+    suggestedName = chosen.name || attachmentTarget.defaultName;
+    return { attachmentTarget, referer: detailUrl };
+  };
+
+  if (isMockMode() && !fetchImpl) {
+    let target = directTarget;
+    if (detailTarget) {
+      const rawDetail = await readMockRoute(`PORTAL GET ${detailTarget.pathname}`, { loginHint: LOGIN_HINT });
+      const html = typeof rawDetail === 'string' ? rawDetail : String(rawDetail?.html ?? '');
+      ({ attachmentTarget: target } = resolveAttachmentFromDetailHtml(html, detailTarget.fetchUrl));
+    }
+    const rawFile = await readMockRoute(`PORTAL FILE ${target.pathname}`, { loginHint: LOGIN_HINT });
+    downloaded = decodeMockFile(rawFile, target.fetchUrl);
+  } else {
+    downloaded = await withServiceSession(
+      {
+        host: NOTICE_HOST,
+        entryUrl: NOTICE_LIST_URL,
+        paceKey: 'portal',
+        paceMs: 400,
+        loginHint: LOGIN_HINT,
+        exactHostCookie: true,
+        emptyBodyMeansAuthExpired: true,
+        state,
+        fetchImpl,
+        persist
+      },
+      async ({ requestHtml, requestBinary }) => {
+        let target = directTarget;
+        let referer = NOTICE_LIST_URL;
+        if (detailTarget) {
+          const fetchedDetail = await requestHtml(detailTarget.fetchUrl, { referer: NOTICE_LIST_URL });
+          ({ attachmentTarget: target, referer } = resolveAttachmentFromDetailHtml(
+            fetchedDetail.html,
+            fetchedDetail.url
+          ));
+        }
+        return requestBinary(target.fetchUrl, { referer });
+      }
+    );
+  }
+
+  const destPath = await resolveDownloadDestination(outText, {
+    suggestedName,
+    responseFileName: downloaded.fileName,
+    sourceUrl: downloaded.url
+  });
+  await mkdir(dirname(destPath), { recursive: true });
+  await writeFile(destPath, downloaded.buffer);
+
+  return {
+    ...(noticeMeta ?? {}),
+    sourceUrl: downloaded.url,
+    file: destPath,
+    fileName: basename(destPath),
+    contentType: downloaded.contentType ?? null,
+    bytes: downloaded.buffer.length
+  };
+}
+
+function decodeMockFile(entry, url) {
+  if (typeof entry === 'string') {
+    return {
+      buffer: Buffer.from(entry, 'utf8'),
+      url,
+      contentType: 'application/octet-stream',
+      fileName: null
+    };
+  }
+  const encoding = String(entry?.encoding ?? 'utf8').toLowerCase();
+  const data = String(entry?.data ?? '');
+  const buffer = encoding === 'base64' ? Buffer.from(data, 'base64') : Buffer.from(data, 'utf8');
+  return {
+    buffer,
+    url,
+    contentType: entry?.contentType ?? 'application/octet-stream',
+    fileName: entry?.fileName ?? null
+  };
+}
+
+async function resolveDownloadDestination(outText, { suggestedName, responseFileName, sourceUrl }) {
+  const resolvedOut = resolve(outText);
+  const trailingSlash = /[\\/]$/.test(outText);
+  let isExistingDir = false;
+  if (!trailingSlash) {
+    try {
+      isExistingDir = (await stat(resolvedOut)).isDirectory();
+    } catch {
+      isExistingDir = false;
+    }
+  }
+  if (!trailingSlash && !isExistingDir) {
+    return resolvedOut;
+  }
+
+  let urlBasename = '';
+  try {
+    urlBasename = decodeURIComponent(new URL(sourceUrl).pathname.split('/').filter(Boolean).pop() ?? '');
+  } catch {
+    urlBasename = '';
+  }
+  const safeName = sanitizeDownloadFilename(suggestedName || responseFileName || urlBasename, {
+    fallbackName: responseFileName || urlBasename || 'attachment',
+    extensionSource: responseFileName || urlBasename
+  });
+  return join(resolvedOut, safeName);
 }
 
 async function loadMockNoticeList(targetPath, targetUrl) {

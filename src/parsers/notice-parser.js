@@ -175,6 +175,82 @@ export function resolveNoticeDetailTarget({ id, url } = {}) {
   };
 }
 
+export function resolveNoticeAttachmentUrl(url) {
+  const rawUrl = String(url ?? '').trim();
+  if (!rawUrl || /^\/\//.test(rawUrl) || /\s/.test(rawUrl)) {
+    throw new CliError('INVALID_ARGUMENT', `Invalid attachment URL "${rawUrl}".`, {
+      hint: 'Pass an attachment or image URL returned by `jnu-cli notice view` (hosted on https://www.jnu.edu.cn).'
+    });
+  }
+  const rawWithoutQuery = rawUrl.split(/[?#]/, 1)[0];
+  const rawPathPart = /^https?:\/\//i.test(rawWithoutQuery)
+    ? rawWithoutQuery.replace(/^https?:\/\/[^/]*/i, '')
+    : rawWithoutQuery;
+  const decodedRawPath = decodeURIComponentSafe(rawPathPart);
+  if (rawPathPart.split('/').some((seg) => seg === '.' || seg === '..')
+    || decodedRawPath.split('/').some((seg) => seg === '.' || seg === '..')) {
+    throw new CliError('INVALID_ARGUMENT', `Invalid attachment URL path "${rawUrl}".`);
+  }
+  let parsed;
+  try {
+    parsed = rawUrl.startsWith('/') ? new URL(rawUrl, NOTICE_ORIGIN) : new URL(rawUrl);
+  } catch {
+    throw new CliError('INVALID_ARGUMENT', `Invalid attachment URL "${rawUrl}".`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new CliError('INVALID_ARGUMENT', `Attachment URL must use http(s): "${rawUrl}".`);
+  }
+  if (parsed.hostname.toLowerCase() !== 'www.jnu.edu.cn') {
+    throw new CliError('INVALID_ARGUMENT', `Attachment URL must point to www.jnu.edu.cn, got "${parsed.hostname}".`, {
+      hint: 'Only notice attachments and images hosted on https://www.jnu.edu.cn are supported.'
+    });
+  }
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  if (segments.length === 0 || segments.some((seg) => seg === '.' || seg === '..')) {
+    throw new CliError('INVALID_ARGUMENT', `Invalid attachment URL path "${parsed.pathname}".`);
+  }
+  if (/\/(?:list\d*|page)\.(?:htm|html|psp)$/i.test(parsed.pathname)) {
+    throw new CliError('INVALID_ARGUMENT', 'Attachment URL points to a notice web page instead of a downloadable file.', {
+      hint: 'Use `jnu-cli notice view` to inspect the notice and get its attachment URLs, or pass `--id` to `notice download`.'
+    });
+  }
+  const pathname = parsed.pathname;
+  const fetchUrl = `${NOTICE_ORIGIN}${pathname}${parsed.search}`;
+  const defaultName = decodeURIComponentSafe(segments[segments.length - 1] ?? '') || 'attachment';
+  return { fetchUrl, pathname, defaultName };
+}
+
+export function sanitizeDownloadFilename(name, { fallbackName = 'attachment', extensionSource = '' } = {}) {
+  const clean = (value) =>
+    String(value ?? '')
+      .replace(/[\r\n\t\x00-\x1f\x7f]/g, ' ')
+      .replace(/[/\\<>:"|?*]+/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^[.\s_]+|[.\s]+$/g, '');
+
+  let base = clean(name);
+  if (!base || base === '.' || base === '..') {
+    base = clean(fallbackName) || 'attachment';
+  }
+
+  const extMatch = (text) => {
+    const m = String(text ?? '').trim().match(/(\.[a-z0-9]{1,10})$/i);
+    return m ? m[1] : '';
+  };
+
+  if (!extMatch(base)) {
+    const ext = extMatch(extensionSource) || extMatch(fallbackName);
+    if (ext) base = `${base}${ext}`;
+  }
+
+  if (base.length > 180) {
+    const ext = extMatch(base);
+    base = `${base.slice(0, 180 - ext.length).replace(/[.\s]+$/g, '')}${ext}`;
+  }
+  return base || 'attachment';
+}
+
 export function deriveNoticeId(url) {
   let pathname;
   try {

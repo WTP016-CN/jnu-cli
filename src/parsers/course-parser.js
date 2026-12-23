@@ -1,4 +1,5 @@
 import { normalizeJnuLocation } from './location.js';
+import { resolveSectionTimeRange } from './section-times.js';
 
 export const WEEKDAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
@@ -139,6 +140,10 @@ export function parseJnuWeeks(value) {
 }
 
 function finishJnuEntry(item) {
+  const timeRange = resolveSectionTimeRange(item.startSection, item.endSection, {
+    campus: item.campus,
+    location: item.location
+  });
   return {
     term: item.term,
     week: item.week,
@@ -149,6 +154,8 @@ function finishJnuEntry(item) {
     sections: item.startSection === item.endSection
       ? `${item.startSection}`
       : `${item.startSection}-${item.endSection}`,
+    startTime: timeRange?.startTime ?? null,
+    endTime: timeRange?.endTime ?? null,
     courseName: item.courseName,
     courseCode: item.courseCode,
     classCode: item.classCode,

@@ -139,6 +139,8 @@ test('CLI contract: JNU term, course, grade, and exam queries succeed against mo
   assert.equal(courses.body.data.courses[0].location, '番禺校区教学楼201室');
   assert.equal(courses.body.data.courses[0].startSection, 1);
   assert.equal(courses.body.data.courses[0].endSection, 2);
+  assert.equal(courses.body.data.courses[0].startTime, '08:30');
+  assert.equal(courses.body.data.courses[0].endTime, '10:10');
   assert.equal(courses.body.data.courses[0].campus, '番禺校区');
   assert.equal(courses.body.data.raw[0].KCM, '高等数学');
 
@@ -278,13 +280,28 @@ test('CLI contract: notice, completion, program, catalog, profile, and export-ic
   assert.equal(evList.body.data.count, 1);
   assert.equal(evList.body.data.evaluations[0].batchName, '26271课程评估');
 
-  const ics = await invoke(['course', 'export-ics', '--term', '2026-1', '--week', '8']);
+  const ics = await invoke(['course', 'export-ics', '--term', '2026-1', '--week', '8', '--alarm', '15']);
   assert.equal(ics.code, 0);
   assert.equal(ics.body.data.eventCount, 2);
+  assert.equal(ics.body.data.skippedCount, 0);
+  assert.equal(ics.body.data.alarmMinutes, 15);
   assert.match(ics.body.data.ics, /BEGIN:VCALENDAR/);
+  assert.match(ics.body.data.ics, /BEGIN:VTIMEZONE/);
   assert.match(ics.body.data.ics, /SUMMARY:高等数学/);
   assert.match(ics.body.data.ics, /LOCATION:番禺校区教学楼201室/);
-  assert.match(ics.body.data.ics, /DTSTART;TZID=Asia\/Shanghai:20261026T080000/);
+  assert.match(ics.body.data.ics, /DTSTART;TZID=Asia\/Shanghai:20261026T083000/);
+  assert.match(ics.body.data.ics, /DTEND;TZID=Asia\/Shanghai:20261026T101000/);
+  assert.match(ics.body.data.ics, /TRIGGER:-PT15M/);
+
+  const shipaiIcs = await invoke(['course', 'export-ics', '--term', '2026-1', '--week', '8', '--campus', '石牌校区']);
+  assert.equal(shipaiIcs.code, 0);
+  assert.equal(shipaiIcs.body.data.campus, '校本部/珠海校区');
+  assert.match(shipaiIcs.body.data.ics, /DTSTART;TZID=Asia\/Shanghai:20261026T080000/);
+  assert.match(shipaiIcs.body.data.ics, /DTEND;TZID=Asia\/Shanghai:20261026T094000/);
+
+  const badCampus = await invoke(['course', 'export-ics', '--term', '2026-1', '--campus', '未知校区']);
+  assert.equal(badCampus.code, 2);
+  assert.equal(badCampus.body.error.code, 'INVALID_ARGUMENT');
 
   const examIcs = await invoke(['exam', 'export-ics', '--term', '2026-1', '--type', '期末考试', '--alarm', '45']);
   assert.equal(examIcs.code, 0);

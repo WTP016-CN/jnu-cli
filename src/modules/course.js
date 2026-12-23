@@ -9,8 +9,9 @@ import {
   parseJnuTimetableRows,
   weekOffset
 } from '../parsers/course-parser.js';
-import { buildCourseIcs, normalizeSectionTimes } from '../parsers/ics.js';
-import { describeTerm, normalizeTerm, termToSchoolYear } from './term.js';
+import { buildCourseIcs } from '../parsers/ics.js';
+import { SUPPORTED_CAMPUS_LABELS, resolveCampusSchedule } from '../parsers/section-times.js';
+import { describeTerm, fetchCurrentTerm, normalizeTerm, termToSchoolYear } from './term.js';
 
 const TIMETABLE_PATH = '/jwapp/sys/wdkb/modules/xskcb/xskcb.do';
 const CURRENT_WEEK_PATH = '/jwapp/sys/wdkb/modules/jshkcb/dqzc.do';
@@ -24,9 +25,9 @@ export function jnuTermCode(term) {
 }
 
 /**
- * JNU has not exposed a current-term JSON endpoint in the captured surface.
- * Infer the academic year from the local date; the captured week endpoint then
- * validates that the semester is active.
+ * Fallback calendar heuristic for inferring an academic term from a local date.
+ * Production queries resolve the current term from JWXT's verified
+ * `cxdqxnxqhsygxnxq.do` endpoint via `fetchCurrentTerm`.
  */
 export function inferCurrentTerm(date = new Date()) {
   const month = date.getMonth() + 1;
@@ -37,7 +38,8 @@ export function inferCurrentTerm(date = new Date()) {
 
 async function resolveCourseTerm(client, termOption) {
   const term = normalizeTerm(termOption);
-  return term === 'current' ? inferCurrentTerm() : term;
+  if (term !== 'current') return term;
+  return normalizeTerm(await fetchCurrentTerm(client));
 }
 
 function extractModuleRows(payload, moduleKey) {
@@ -218,7 +220,21 @@ function addDays(dateString, offset) {
   return formatDate(new Date(year, month - 1, day + offset));
 }
 
-export async function exportCoursesIcs(client, { term: termOption, week, fromWeek, toWeek, out } = {}) {
+export async function exportCoursesIcs(client, { term: termOption, week, fromWeek, toWeek, campus, alarm, out } = {}) {
+  if (out !== undefined && String(out).trim() === '') {
+    throw invalidArgument('--out must be a non-empty file path.');
+  }
+
+  let campusOverride = null;
+  if (campus !== undefined && String(campus).trim() !== '') {
+    campusOverride = resolveCampusSchedule({ campus });
+    if (!campusOverride) {
+      throw invalidArgument(`Unknown JNU campus "${campus}" for \`course export-ics\`.`, {
+        supported: SUPPORTED_CAMPUS_LABELS
+      });
+    }
+  }
+
   const term = await resolveCourseTerm(client, termOption);
   const position = await fetchCurrentSemesterPosition(client, term);
   const currentWeek = position.week;
@@ -248,12 +264,13 @@ export async function exportCoursesIcs(client, { term: termOption, week, fromWee
     }
   }
 
-  const { ics, eventCount } = buildCourseIcs(allEntries, {
-    sectionTimes: normalizeSectionTimes(),
+  const { ics, eventCount, skipped } = buildCourseIcs(allEntries, {
+    ...(campusOverride ? { campus: campusOverride.key } : {}),
+    alarmMinutes: alarm,
     calendarName: `JNU ${term} 课表`
   });
 
-  const outFile = out ? resolve(out) : null;
+  const outFile = out ? resolve(String(out).trim()) : null;
   if (outFile) {
     await mkdir(dirname(outFile), { recursive: true });
     await writeFile(outFile, ics, 'utf8');
@@ -265,6 +282,10 @@ export async function exportCoursesIcs(client, { term: termOption, week, fromWee
     fromWeek: start,
     toWeek: end,
     eventCount,
+    skippedCount: skipped.length,
+    ...(skipped.length ? { skipped } : {}),
+    ...(campusOverride ? { campus: campusOverride.label } : {}),
+    ...(Number.isInteger(alarm) && alarm > 0 ? { alarmMinutes: alarm } : {}),
     ...(outFile ? { file: outFile } : { ics })
   };
 }
