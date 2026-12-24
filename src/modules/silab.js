@@ -56,9 +56,10 @@ export async function login({ browser, timeoutMs = LOGIN_TIMEOUT_MS } = {}) {
   );
 
   try {
+    await context.clearCookies?.({ domain: SILAB_HOST }).catch(() => {});
     const seedCookies = mergeCookies(existingSilab?.cookies ?? [], existingMain?.cookies ?? []);
     if (seedCookies.length > 0) {
-      await hydrateContextCookies(context, { cookies: seedCookies });
+      await hydrateContextCookies(context, { cookies: seedCookies }, { excludeHost: SILAB_HOST });
     }
     const page = context.pages()[0] ?? await context.newPage();
     await page.goto(SILAB_URL, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});

@@ -859,6 +859,7 @@ test('silab status and doctor recognize unified session.json CASTGC, auth login 
     assert.equal(casOnly.body.data.status, 'icas-session-saved');
     assert.equal(casOnly.body.data.casSession, true);
     assert.equal(casOnly.body.data.hasCookies, false);
+    assert.equal(casOnly.body.data.statePath, join(silabHome, 'session.json'));
 
     const docCas = await invoke(['doctor', '--offline'], env);
     assert.equal(docCas.code, 0);
@@ -888,7 +889,7 @@ test('silab status and doctor recognize unified session.json CASTGC, auth login 
     assert.equal(unifiedSilab.body.data.casSession, true);
     assert.equal(unifiedSilab.body.data.statePath, join(silabHome, 'session.json'));
 
-    // 3. Expired silab cookies + non-CAS wildcard .jnu.edu.cn cookies are filtered out.
+    // 3. Expired silab cookies (both unified & legacy) + non-CAS wildcard .jnu.edu.cn cookies are filtered out.
     await writeFile(
       join(silabHome, 'session.json'),
       JSON.stringify({
@@ -920,7 +921,12 @@ test('silab status and doctor recognize unified session.json CASTGC, auth login 
     assert.equal(expiredSilab.body.data.cookieCount, 0);
     assert.equal(expiredSilab.body.data.casSession, false);
 
-    // Doctor with only expired cookies in session.json reports ok: false, casSession: false.
+    const docNoCas = await invoke(['doctor', '--offline'], env);
+    assert.equal(docNoCas.code, 0);
+    assert.equal(docNoCas.body.data.checks.session.casSession, false);
+    assert.equal(docNoCas.body.data.checks.session.validCookieCount, 1);
+
+    // 4. Doctor with only expired cookies in session.json reports ok: false, casSession: false.
     await writeFile(
       join(silabHome, 'session.json'),
       JSON.stringify({
@@ -936,107 +942,5 @@ test('silab status and doctor recognize unified session.json CASTGC, auth login 
     assert.equal(docExpired.body.data.checks.session.validCookieCount, 0);
   } finally {
     rmSync(silabHome, { recursive: true, force: true });
-  }
-});
-
-test('silab status and doctor recognize unified session.json CASTGC, silab cookies, and filter expired cookies', async () => {
-  const isoHome = mkdtempSync(join(tmpdir(), 'jnu-cli-silab-unified-'));
-  try {
-    const realEnv = { JNU_BACKEND: undefined, JNU_CLI_HOME: isoHome };
-
-    // 1. Plain `auth login` saved CASTGC in session.json -> silab status reports icas-session-saved; doctor reports casSession: true.
-    await writeFile(
-      join(isoHome, 'session.json'),
-      JSON.stringify({
-        version: 1,
-        savedAt: '2026-12-24T00:00:00.000Z',
-        browser: 'chrome',
-        cookies: [
-          { name: 'CASTGC', value: 'TGT-mock-unified', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 }
-        ]
-      }),
-      'utf8'
-    );
-
-    const casOnlySilab = await invoke(['silab', 'status'], realEnv);
-    assert.equal(casOnlySilab.code, 0);
-    assert.equal(casOnlySilab.body.data.status, 'icas-session-saved');
-    assert.equal(casOnlySilab.body.data.hasCookies, false);
-    assert.equal(casOnlySilab.body.data.casSession, true);
-    assert.equal(casOnlySilab.body.data.statePath, join(isoHome, 'session.json'));
-
-    const docCas = await invoke(['doctor', '--offline'], realEnv);
-    assert.equal(docCas.code, 0);
-    assert.equal(docCas.body.data.checks.session.ok, true);
-    assert.equal(docCas.body.data.checks.session.casSession, true);
-    assert.equal(docCas.body.data.checks.session.validCookieCount, 1);
-
-    // 2. `auth login --service silab` saved exact-host silab.jnu.edu.cn cookies in session.json -> silab status reports saved.
-    await writeFile(
-      join(isoHome, 'session.json'),
-      JSON.stringify({
-        version: 1,
-        savedAt: '2026-12-24T01:00:00.000Z',
-        browser: 'chrome',
-        cookies: [
-          { name: 'CASTGC', value: 'TGT-mock-unified', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 },
-          { name: 'JSESSIONID', value: 'silab-sess', domain: 'silab.jnu.edu.cn', path: '/', expires: -1 }
-        ]
-      }),
-      'utf8'
-    );
-
-    const serviceSilab = await invoke(['silab', 'status'], realEnv);
-    assert.equal(serviceSilab.code, 0);
-    assert.equal(serviceSilab.body.data.status, 'saved');
-    assert.equal(serviceSilab.body.data.hasCookies, true);
-    assert.equal(serviceSilab.body.data.cookieCount, 1);
-    assert.equal(serviceSilab.body.data.casSession, true);
-    assert.equal(serviceSilab.body.data.statePath, join(isoHome, 'session.json'));
-
-    // 3. Expired cookies and unrelated wildcard .jnu.edu.cn cookies are filtered out.
-    await writeFile(
-      join(isoHome, 'session.json'),
-      JSON.stringify({
-        version: 1,
-        savedAt: '2026-01-01T00:00:00.000Z',
-        cookies: [
-          { name: 'CASTGC', value: 'TGT-expired', domain: 'icas.jnu.edu.cn', path: '/cas', expires: 1 },
-          { name: 'JSESSIONID', value: 'silab-expired', domain: 'silab.jnu.edu.cn', path: '/', expires: 1 },
-          { name: 'amp.locale', value: 'zh', domain: '.jnu.edu.cn', path: '/', expires: -1 }
-        ]
-      }),
-      'utf8'
-    );
-
-    const expiredSilab = await invoke(['silab', 'status'], realEnv);
-    assert.equal(expiredSilab.code, 0);
-    assert.equal(expiredSilab.body.data.status, 'empty');
-    assert.equal(expiredSilab.body.data.hasCookies, false);
-    assert.equal(expiredSilab.body.data.cookieCount, 0);
-    assert.equal(expiredSilab.body.data.casSession, false);
-
-    const docNoCas = await invoke(['doctor', '--offline'], realEnv);
-    assert.equal(docNoCas.code, 0);
-    assert.equal(docNoCas.body.data.checks.session.casSession, false);
-    assert.equal(docNoCas.body.data.checks.session.validCookieCount, 1);
-
-    // 4. All expired cookies -> doctor reports session.ok: false.
-    await writeFile(
-      join(isoHome, 'session.json'),
-      JSON.stringify({
-        version: 1,
-        cookies: [
-          { name: 'CASTGC', value: 'TGT-expired', domain: 'icas.jnu.edu.cn', path: '/cas', expires: 1 }
-        ]
-      }),
-      'utf8'
-    );
-    const docExpired = await invoke(['doctor', '--offline'], realEnv);
-    assert.equal(docExpired.code, 0);
-    assert.equal(docExpired.body.data.checks.session.ok, false);
-    assert.equal(docExpired.body.data.checks.session.validCookieCount, 0);
-  } finally {
-    rmSync(isoHome, { recursive: true, force: true });
   }
 });

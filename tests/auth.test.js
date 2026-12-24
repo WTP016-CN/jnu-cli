@@ -214,12 +214,89 @@ test('auth status reports icas-session-saved and exchanges CAS ticket when JWXT 
         headers: { 'content-type': 'application/json' }
       });
     };
-    const res = await invoke(['auth', 'status']);
+    const started = Date.now();
+    // Explicitly unset JNU_DISABLE_BROWSER_SSO to verify auth status stays pure HTTP without launching Playwright.
+    const res = await invoke(['auth', 'status'], { JNU_DISABLE_BROWSER_SSO: undefined });
+    assert.ok(Date.now() - started < 5000, 'auth status must not launch a slow headless browser');
     assert.equal(res.code, 0);
     assert.equal(res.body.data.loggedIn, true);
     assert.equal(res.body.data.reason, 'icas-session-saved');
     assert.equal(res.body.data.casSession, true);
     assert.equal(res.body.data.jwxtActive, false);
+  });
+});
+
+test('auth status retries CAS exchange when stale jw.jnu.edu.cn cookies expire while CASTGC is valid', async () => {
+  const casCookie = {
+    name: 'CASTGC',
+    value: 'TGT-valid',
+    domain: 'icas.jnu.edu.cn',
+    path: '/cas',
+    expires: -1
+  };
+  const staleJwxtCookie = {
+    name: 'JSESSIONID',
+    value: 'stale-jwxt',
+    domain: 'jw.jnu.edu.cn',
+    path: '/',
+    expires: -1
+  };
+  await withIsolatedHome(async () => {
+    await saveState({ cookies: [casCookie, staleJwxtCookie], savedAt: '2026-10-26T00:00:00.000Z' });
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      const cookie = String(init.headers?.Cookie ?? '');
+      if (target.includes('userDesktopInfo')) {
+        if (cookie.includes('JSESSIONID=fresh-jwxt')) {
+          return new Response(JSON.stringify({ hasLogin: true, userId: '23000001', userName: '张三' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          });
+        }
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fnew%2Findex.html' }
+        });
+      }
+      if (target.includes('getCurrentLocale')) {
+        return new Response(JSON.stringify({ hasLogin: false }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      if (target.startsWith('https://jw.jnu.edu.cn/new/index.html') || target.startsWith('https://jw.jnu.edu.cn/jwapp/sys/')) {
+        if (target.includes('ticket=ST-fresh')) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: 'https://jw.jnu.edu.cn/new/index.html',
+              'set-cookie': 'JSESSIONID=fresh-jwxt; Path=/; HttpOnly'
+            }
+          });
+        }
+        if (cookie.includes('JSESSIONID=fresh-jwxt')) {
+          return new Response('<html>jwxt</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+        }
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fnew%2Findex.html' }
+        });
+      }
+      if (target.startsWith('https://icas.jnu.edu.cn/cas/login')) {
+        assert.match(cookie, /CASTGC=TGT-valid/);
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://jw.jnu.edu.cn/new/index.html?ticket=ST-fresh' }
+        });
+      }
+      return new Response('unexpected', { status: 404 });
+    };
+    const res = await invoke(['auth', 'status']);
+    assert.equal(res.code, 0);
+    assert.equal(res.body.data.loggedIn, true);
+    assert.equal(res.body.data.reason, 'jwxt-session-active');
+    assert.equal(res.body.data.casSession, true);
+    assert.equal(res.body.data.userId, '23000001');
   });
 });
 
@@ -328,6 +405,7 @@ async function invoke(args, env = {}) {
   const merged = {
     JNU_BACKEND: undefined,
     JNU_MOCK_FILE: undefined,
+    JNU_DISABLE_BROWSER_SSO: '1',
     JNU_CLI_HOME: HOME,
     ...env
   };

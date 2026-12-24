@@ -21,11 +21,18 @@ const VALID_SAME_SITE = new Set(['Strict', 'Lax', 'None']);
  * `excludeHost` when bootstrapping a fresh service ticket.
  */
 export async function hydrateContextCookies(context, state, { excludeHost = null } = {}) {
+  if (!context) return 0;
+
+  const excluded = excludeHost ? normalizeDomain(excludeHost) : null;
+  if (excluded && !AUTH_HOST_PATTERN.test(excluded) && typeof context.clearCookies === 'function') {
+    await context.clearCookies({ domain: excluded }).catch(() => {});
+    await context.clearCookies({ domain: `.${excluded}` }).catch(() => {});
+  }
+
   const rawCookies = Array.isArray(state?.cookies) ? state.cookies : [];
-  if (!context || rawCookies.length === 0) return 0;
+  if (rawCookies.length === 0) return 0;
 
   const nowSeconds = Date.now() / 1000;
-  const excluded = excludeHost ? normalizeDomain(excludeHost) : null;
   const prepared = [];
 
   for (const cookie of rawCookies) {
@@ -269,6 +276,36 @@ export async function waitForSession(context, page, { targetUrl = null, timeoutM
           if (response.ok()) {
             const json = await response.json().catch(() => null);
             if (json?.success === true && json?.errno === 0 && Array.isArray(json?.entities)) {
+              return 'authenticated';
+            }
+          }
+        } catch {
+          // keep waiting
+        }
+      } else if (targetHost === 'info.jnu.edu.cn' && currentHost === 'info.jnu.edu.cn') {
+        try {
+          const response = await context.request.get(
+            `https://info.jnu.edu.cn/init?_=${Date.now()}`,
+            {
+              headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                Accept: 'application/json',
+                Referer: 'https://info.jnu.edu.cn/'
+              },
+              maxRedirects: 0,
+              timeout: 10000
+            }
+          );
+          if (response.status() === 200) {
+            const json = await response.json().catch(() => null);
+            const rawHeaders = typeof response.headers === 'function' ? response.headers() : {};
+            const secretValue = Object.entries(rawHeaders ?? {}).find(
+              ([key]) => key.toLowerCase() === 'secretvalue'
+            )?.[1];
+            const hasEncryptedData =
+              typeof json?.data === 'string' && json.data.length > 0 && Boolean(secretValue);
+            const hasPlainObjectData = json?.data !== null && typeof json?.data === 'object';
+            if (json && typeof json === 'object' && json.code === 0 && (hasEncryptedData || hasPlainObjectData)) {
               return 'authenticated';
             }
           }

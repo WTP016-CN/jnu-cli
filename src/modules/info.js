@@ -18,7 +18,11 @@ import {
 export { INFO_NEWS_CATEGORIES, INFO_ORIGIN };
 export const INFO_ENTRY_URL = `${INFO_ORIGIN}/`;
 export const INFO_LOGIN_HINT =
-  'Run `jnu-cli auth refresh --service info` or `jnu-cli auth login --service info` (or `jnu-cli auth login`) to sign in first.';
+  'Run `jnu-cli auth refresh` or `jnu-cli auth login` first (if info.jnu.edu.cn still requires interactive login, run `jnu-cli auth login --service info`).';
+
+function isInfoAuthExpiredJson(payload) {
+  return Boolean(payload && typeof payload === 'object' && !Array.isArray(payload) && payload.code === 101);
+}
 
 const INFO_NAV_TYPES = Object.freeze({
   top: 0,
@@ -72,9 +76,10 @@ export function unwrapInfoResponse(envelope, headers) {
   return envelope.data ?? null;
 }
 
-async function fetchInfoApi(method, path, { form, state, fetchImpl, persist } = {}) {
+async function fetchInfoApi(method, path, { form, state, fetchImpl, browserSsoImpl, persist } = {}) {
   return withServiceSession(
     {
+      service: 'info',
       host: 'info.jnu.edu.cn',
       entryUrl: INFO_ENTRY_URL,
       paceKey: 'info',
@@ -82,8 +87,10 @@ async function fetchInfoApi(method, path, { form, state, fetchImpl, persist } = 
       loginHint: INFO_LOGIN_HINT,
       exactHostCookie: true,
       emptyBodyMeansAuthExpired: true,
+      isAuthExpiredJson: isInfoAuthExpiredJson,
       state,
       fetchImpl,
+      browserSsoImpl,
       persist
     },
     async ({ requestJson }) => {
@@ -102,13 +109,13 @@ async function fetchInfoApi(method, path, { form, state, fetchImpl, persist } = 
   );
 }
 
-export async function getInfoHome({ raw = false, state, fetchImpl, persist } = {}) {
+export async function getInfoHome({ raw = false, state, fetchImpl, browserSsoImpl, persist } = {}) {
   let data;
   if (isMockMode() && !fetchImpl) {
     const envelope = await readMockRoute('INFO GET /init', { loginHint: INFO_LOGIN_HINT });
     data = unwrapInfoResponse(envelope, null);
   } else {
-    data = await fetchInfoApi('GET', `/init?_=${Date.now()}`, { state, fetchImpl, persist });
+    data = await fetchInfoApi('GET', `/init?_=${Date.now()}`, { state, fetchImpl, browserSsoImpl, persist });
   }
 
   const parsed = parseInfoHome(data);
@@ -119,7 +126,7 @@ export async function getInfoHome({ raw = false, state, fetchImpl, persist } = {
   };
 }
 
-export async function listInfoCategories({ section, search, raw = false, state, fetchImpl, persist } = {}) {
+export async function listInfoCategories({ section, search, raw = false, state, fetchImpl, browserSsoImpl, persist } = {}) {
   if (section !== undefined && section !== null && section !== '') {
     const normalized = String(section).trim();
     if (!INFO_CATEGORY_SECTIONS.includes(normalized)) {
@@ -134,7 +141,7 @@ export async function listInfoCategories({ section, search, raw = false, state, 
     const envelope = await readMockRoute('INFO GET /findList', { loginHint: INFO_LOGIN_HINT });
     data = unwrapInfoResponse(envelope, null);
   } else {
-    data = await fetchInfoApi('GET', '/findList', { state, fetchImpl, persist });
+    data = await fetchInfoApi('GET', '/findList', { state, fetchImpl, browserSsoImpl, persist });
   }
 
   const parsed = parseInfoCategories(data, { section, search });
@@ -157,6 +164,7 @@ export async function listInfoApps({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist
 } = {}) {
   if (!Number.isInteger(page) || page < 1) {
@@ -192,7 +200,7 @@ export async function listInfoApps({
     const envelope = await readMockRoute(routeKey, { loginHint: INFO_LOGIN_HINT });
     data = unwrapInfoResponse(envelope, null);
   } else {
-    data = await fetchInfoApi('POST', endpoint, { form, state, fetchImpl, persist });
+    data = await fetchInfoApi('POST', endpoint, { form, state, fetchImpl, browserSsoImpl, persist });
   }
 
   const parsed = parseInfoApps(data);
@@ -210,7 +218,7 @@ export async function listInfoApps({
   };
 }
 
-export async function getInfoDetail({ id, raw = false, state, fetchImpl, persist } = {}) {
+export async function getInfoDetail({ id, raw = false, state, fetchImpl, browserSsoImpl, persist } = {}) {
   const appId = id === undefined || id === null ? '' : String(id).trim();
   if (!appId) {
     throw invalidArgument('`info detail` requires a non-empty --id <appCode> value.');
@@ -225,6 +233,7 @@ export async function getInfoDetail({ id, raw = false, state, fetchImpl, persist
       form: { id: appId },
       state,
       fetchImpl,
+      browserSsoImpl,
       persist
     });
   }
@@ -237,7 +246,7 @@ export async function getInfoDetail({ id, raw = false, state, fetchImpl, persist
   };
 }
 
-export async function listInfoNav({ type = 'top', raw = false, state, fetchImpl, persist } = {}) {
+export async function listInfoNav({ type = 'top', raw = false, state, fetchImpl, browserSsoImpl, persist } = {}) {
   const navType = String(type || 'top').trim();
   if (!Object.hasOwn(INFO_NAV_TYPES, navType)) {
     throw invalidArgument(`Invalid --type "${type}". Use "top" or "personal".`);
@@ -249,7 +258,7 @@ export async function listInfoNav({ type = 'top', raw = false, state, fetchImpl,
     const envelope = await readMockRoute('INFO GET /dm/nav/list', { loginHint: INFO_LOGIN_HINT });
     data = unwrapInfoResponse(envelope, null);
   } else {
-    data = await fetchInfoApi('GET', `/dm/nav/list?type=${typeCode}`, { state, fetchImpl, persist });
+    data = await fetchInfoApi('GET', `/dm/nav/list?type=${typeCode}`, { state, fetchImpl, browserSsoImpl, persist });
   }
 
   const parsed = parseInfoNav(data);
@@ -268,6 +277,7 @@ export async function listInfoNews({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist
 } = {}) {
   const normalizedCategory = String(category || 'schoolNotice').trim();
@@ -285,6 +295,7 @@ export async function listInfoNews({
     data = await fetchInfoApi('GET', `/news?key=${encodeURIComponent(normalizedCategory)}`, {
       state,
       fetchImpl,
+      browserSsoImpl,
       persist
     });
   }

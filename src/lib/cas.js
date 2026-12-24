@@ -10,6 +10,7 @@ export const SERVICE_TARGETS = Object.freeze({
   silab: 'https://silab.jnu.edu.cn',
   jwxk: 'https://jwxk.jnu.edu.cn',
   ehall: 'https://ehall.jnu.edu.cn/taskcenter/workflow/index',
+  info: 'https://info.jnu.edu.cn/',
   fee: 'https://cw.jnu.edu.cn/fee/PayList.html',
   mynet: 'https://mynet.jnu.edu.cn',
   webvpn: 'https://webvpn.jnu.edu.cn/',
@@ -108,8 +109,8 @@ export function extractHtmlRedirect(html, currentUrl) {
     if (!/\bhttp-equiv\s*=\s*["']?refresh["']?/i.test(tag)) continue;
     const contentMatch = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
     const content = contentMatch?.[1] ?? contentMatch?.[2] ?? contentMatch?.[3] ?? '';
-    const urlMatch = content.match(/;\s*url\s*=\s*(['"]?)([^'"\s;]+)\1/i);
-    const candidate = resolveSafeJnuRedirect(urlMatch?.[2], currentUrl);
+    const urlMatch = content.match(/;\s*url\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s]+))/i);
+    const candidate = resolveSafeJnuRedirect(urlMatch?.[1] ?? urlMatch?.[2] ?? urlMatch?.[3], currentUrl);
     if (candidate) return candidate;
   }
 

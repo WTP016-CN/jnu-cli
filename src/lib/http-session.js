@@ -78,7 +78,11 @@ export async function withServiceSession(
     return workingState;
   }
 
-  async function requestJson(method, urlOrPath, { baseUrl, referer, origin, form, body, headers = {}, retryOnCas = true } = {}) {
+  async function requestJson(
+    method,
+    urlOrPath,
+    { baseUrl, referer, origin, form, body, headers = {}, retryOnCas = true, includeMeta = false } = {}
+  ) {
     const targetUrl = /^https?:\/\//i.test(urlOrPath)
       ? new URL(urlOrPath).href
       : new URL(urlOrPath, baseUrl ?? defaultOrigin).href;
@@ -189,7 +193,13 @@ export async function withServiceSession(
           const exchange = await tryCasExchange();
           if (exchange.ok) continue;
         }
-        return parsed;
+        return includeMeta
+          ? {
+              data: parsed,
+              headers: normalizeResponseHeaders(response.headers),
+              status: response.status
+            }
+          : parsed;
       }
 
       if (AUTH_HTML_PATTERN.test(text) || isAuthHtmlPage(text, targetUrl)) {
@@ -561,6 +571,14 @@ export async function withServiceSession(
     throw new CliError('LOGIN_REQUIRED', `${host} session expired.`, { hint: loginHint });
   }
 
+  function restoreWorkingState(snapshot, prevDirty) {
+    for (const key of Object.keys(workingState)) {
+      if (!Object.hasOwn(snapshot, key)) delete workingState[key];
+    }
+    Object.assign(workingState, snapshot);
+    stateDirty = prevDirty;
+  }
+
   async function tryBrowserSsoFallback() {
     if (browserSsoAttempted) {
       return { attempted: false, ok: false, reason: 'already-exchanged' };
@@ -572,6 +590,9 @@ export async function withServiceSession(
       return { attempted: false, ok: false, reason: 'no-cas-session' };
     }
     browserSsoAttempted = true;
+    const beforeBrowserSnapshot = jar.snapshot();
+    const beforeStateSnapshot = { ...workingState };
+    const beforeStateDirty = stateDirty;
     const sso = await activeBrowserSso({
       service,
       state: { ...workingState, cookies: jar.toJSON() },
@@ -588,16 +609,22 @@ export async function withServiceSession(
     }
     const result = { attempted: true, ...sso, ok: true, viaBrowser: true };
     if (typeof afterCasExchange === 'function') {
-      await afterCasExchange({
-        jar,
-        requestJson,
-        requestHtml,
-        requestBinary,
-        state: workingState,
-        updateState,
-        exchange: result,
-        viaBrowser: true
-      });
+      try {
+        await afterCasExchange({
+          jar,
+          requestJson,
+          requestHtml,
+          requestBinary,
+          state: workingState,
+          updateState,
+          exchange: result,
+          viaBrowser: true
+        });
+      } catch (error) {
+        jar.restore(beforeBrowserSnapshot);
+        restoreWorkingState(beforeStateSnapshot, beforeStateDirty);
+        throw error;
+      }
     }
     return result;
   }
@@ -614,6 +641,9 @@ export async function withServiceSession(
     let httpResult = null;
     if (!casExchanged) {
       casExchanged = true;
+      const beforeHttpSnapshot = jar.snapshot();
+      const beforeStateSnapshot = { ...workingState };
+      const beforeStateDirty = stateDirty;
       httpResult = await exchangeCasTicket(jar, entryUrl, {
         fetchImpl: activeFetch,
         clearTargetHostCookies: true,
@@ -634,6 +664,8 @@ export async function withServiceSession(
             });
             return { attempted: true, ...httpResult, viaBrowser: false };
           } catch (error) {
+            jar.restore(beforeHttpSnapshot);
+            restoreWorkingState(beforeStateSnapshot, beforeStateDirty);
             if (
               error instanceof CliError
               && error.code === 'LOGIN_REQUIRED'
@@ -700,6 +732,21 @@ export async function withServiceSession(
       }).catch(() => {});
     }
   }
+}
+
+function normalizeResponseHeaders(headers) {
+  if (headers && typeof headers.get === 'function') {
+    return headers;
+  }
+  const normalized = new Headers();
+  if (headers && typeof headers === 'object') {
+    for (const [key, value] of Object.entries(headers)) {
+      if (value !== undefined && value !== null) {
+        normalized.set(key, Array.isArray(value) ? value.join(', ') : String(value));
+      }
+    }
+  }
+  return normalized;
 }
 
 function resolveHeaders(headers, ctx) {

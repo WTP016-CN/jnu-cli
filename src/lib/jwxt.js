@@ -438,6 +438,9 @@ export async function resolveStudentId(client) {
     });
     if (exchange?.ok) {
       status = await client.loginStatus();
+      if (status?.loggedIn && Array.isArray(client._activeApps) && client._activeApps.length > 0) {
+        await ensureJwxtRole(client, client._activeApps, { _retriedCas: true });
+      }
     }
   }
   if (!status?.loggedIn) {

@@ -617,6 +617,64 @@ test('info real-mode replay handles direct CAS exchange, secretValue header DES 
       );
     }
 
+    // 3b. Reactive CAS retry when HTTP 200 { code: 101 } occurs on stale SESSION cookie with valid CASTGC
+    const retryCalls = [];
+    const retryState = {
+      cookies: [
+        { name: 'CASTGC', value: 'TGT-valid', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 },
+        { name: 'SESSION', value: 'stale-session', domain: 'info.jnu.edu.cn', path: '/', expires: -1 }
+      ]
+    };
+    const retryFetch = async (url, init = {}) => {
+      retryCalls.push({ url: String(url), method: init.method ?? 'GET' });
+      if (retryCalls.length === 1) {
+        return new Response(JSON.stringify({ code: 101, msg: '未登录' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      if (retryCalls.length === 2) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://auth4.jnu.edu.cn/cas_auth/public/casLogin?verifyID=v2' }
+        });
+      }
+      if (retryCalls.length === 3) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fauth4.jnu.edu.cn%2Fcas_auth%2Fpublic%2FcasLogin%3FverifyID%3Dv2' }
+        });
+      }
+      if (retryCalls.length === 4) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://info.jnu.edu.cn/cas/callback?ticket=ST-fresh' }
+        });
+      }
+      if (retryCalls.length === 5) {
+        return new Response('<html>ok</html>', {
+          status: 200,
+          headers: { 'set-cookie': 'SESSION=fresh-session; Path=/; HttpOnly' }
+        });
+      }
+      return encryptedJsonResponse({
+        user: { userId: '2026000001', userTag: '学生', cas: true, admin: false },
+        most: [],
+        recent: [],
+        ad: [],
+        total: 100,
+        today: 10
+      });
+    };
+    const retriedHome = await getInfoHome({
+      state: retryState,
+      fetchImpl: retryFetch,
+      persist: false
+    });
+    assert.equal(retryCalls[1].url, INFO_ENTRY_URL);
+    assert.equal(retriedHome.roleTag, '学生');
+    assert.equal(retriedHome.stats.totalVisits, 100);
+
     // 4. code: 500 -> UPSTREAM_ERROR (exit 4)
     await assert.rejects(
       () =>

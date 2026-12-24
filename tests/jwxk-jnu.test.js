@@ -1004,227 +1004,6 @@ test('jwxk real-mode replay handles token expiry re-bootstrap, LOGIN_REQUIRED, R
   }
 });
 
-test('jwxk SSO handles finalHtml/redirectUrls extraction, stale state.jwxk refresh, stale cookies without state.jwxk, and silent browser SSO fallback', async () => {
-  const prevEnv = process.env.JNU_BACKEND;
-  delete process.env.JNU_BACKEND;
-
-  const casCookie = {
-    name: 'CASTGC',
-    value: 'TGT-jwxk-sso',
-    domain: 'icas.jnu.edu.cn',
-    path: '/cas',
-    expires: -1
-  };
-
-  try {
-    // 1. Startup CAS lands on /xsxkapp/sys/xsxkapp/*default/index.do with ?number= in redirectUrls and stale state.jwxk present:
-    //    must ignore stale token, extract number without extra GET /, and succeed with fresh token.
-    const redirectCalls = [];
-    const redirectFetch = async (url, init = {}) => {
-      const parsed = new URL(url);
-      redirectCalls.push({ pathname: parsed.pathname, search: parsed.search, token: init.headers?.token ?? null });
-
-      if (parsed.origin === 'https://jwxk.jnu.edu.cn' && parsed.pathname === '/') {
-        return new Response(null, {
-          status: 302,
-          headers: {
-            location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjwxk.jnu.edu.cn%2Fxsxkapp%2Fsys%2Fxsxkapp%2F*default%2Findex.do'
-          }
-        });
-      }
-      if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
-        return new Response(null, {
-          status: 302,
-          headers: {
-            location: 'https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/*default/index.do?ticket=ST-jwxk-2'
-          }
-        });
-      }
-      if (parsed.pathname === '/xsxkapp/sys/xsxkapp/*default/index.do') {
-        if (parsed.searchParams.has('ticket')) {
-          return new Response(null, {
-            status: 302,
-            headers: {
-              location: 'https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/*default/index.do?number=ENC%2B2026000001',
-              'set-cookie': 'WEU=fresh-jwxk; Path=/; HttpOnly'
-            }
-          });
-        }
-        return new Response('<html><body>JWXK App</body></html>', {
-          status: 200,
-          headers: { 'content-type': 'text/html' }
-        });
-      }
-      if (parsed.pathname === '/xsxkapp/sys/xsxkapp/student/register.do') {
-        assert.equal(parsed.searchParams.get('number'), 'ENC+2026000001');
-        return new Response(JSON.stringify({
-          code: '1',
-          data: { token: 'fresh-token-from-redirect', number: '2026000001' }
-        }), { status: 200, headers: { 'content-type': 'application/json' } });
-      }
-      if (parsed.pathname === '/xsxkapp/sys/xsxkapp/student/2026000001.do') {
-        assert.equal(init.headers?.token, 'fresh-token-from-redirect');
-        return new Response(JSON.stringify(makeStudentPayload()), {
-          status: 200,
-          headers: { 'content-type': 'application/json' }
-        });
-      }
-      return new Response('missing', { status: 404 });
-    };
-
-    const refreshedFromCas = await listJwxkRounds({
-      state: {
-        cookies: [casCookie],
-        jwxk: { token: 'old-expired-token', studentCode: '2026000001' }
-      },
-      fetchImpl: redirectFetch,
-      browserSsoImpl: null,
-      persist: false
-    });
-    assert.equal(refreshedFromCas.count, 3);
-    assert.equal(redirectCalls.filter((c) => c.pathname === '/').length, 1);
-
-    // 2. Pure HTTP CAS succeeds but HTML is a JS-only SPA (no number/token in HTML) ->
-    //    afterCasExchange throws LOGIN_REQUIRED -> withServiceSession falls back to browserSsoImpl and uses sso.jwxk directly.
-    let browserSsoCalls = 0;
-    const spaFetch = async (url, init = {}) => {
-      const parsed = new URL(url);
-      if (parsed.origin === 'https://jwxk.jnu.edu.cn' && parsed.pathname === '/') {
-        if (String(init.headers?.Cookie ?? '').includes('WEU=http-spa')) {
-          return new Response('<html><div id="app"></div><script src="/bundle.js"></script></html>', {
-            status: 200,
-            headers: { 'content-type': 'text/html' }
-          });
-        }
-        return new Response(null, {
-          status: 302,
-          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjwxk.jnu.edu.cn%2F' }
-        });
-      }
-      if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
-        return new Response(null, {
-          status: 302,
-          headers: { location: 'https://jwxk.jnu.edu.cn/?ticket=ST-spa' }
-        });
-      }
-      if (parsed.pathname === '/xsxkapp/sys/xsxkapp/student/2026000001.do') {
-        assert.equal(init.headers?.token, 'browser-sso-token');
-        assert.match(String(init.headers?.Cookie ?? ''), /WEU=browser-jwxk/);
-        return new Response(JSON.stringify(makeStudentPayload()), {
-          status: 200,
-          headers: { 'content-type': 'application/json' }
-        });
-      }
-      return new Response('missing', { status: 404 });
-    };
-
-    const spaRes = await listJwxkRounds({
-      state: { cookies: [casCookie] },
-      fetchImpl: spaFetch,
-      browserSsoImpl: async ({ service }) => {
-        browserSsoCalls += 1;
-        assert.equal(service, 'jwxk');
-        return {
-          ok: true,
-          cookies: [
-            casCookie,
-            { name: 'WEU', value: 'browser-jwxk', domain: 'jwxk.jnu.edu.cn', path: '/', expires: -1 }
-          ],
-          jwxk: { token: 'browser-sso-token', studentCode: '2026000001', savedAt: '2026-12-24T00:00:00.000Z' }
-        };
-      },
-      persist: false
-    });
-    assert.equal(browserSsoCalls, 1);
-    assert.equal(spaRes.count, 3);
-
-    // 3. Stale jwxk cookie exists WITHOUT state.jwxk and GET / returns static HTML without hints ->
-    //    allowCasFallback triggers CAS / browser SSO fallback and succeeds.
-    let staleFallbackBrowserCalls = 0;
-    const staleCookieRes = await listJwxkRounds({
-      state: {
-        cookies: [
-          casCookie,
-          { name: 'WEU', value: 'stale-jwxk', domain: 'jwxk.jnu.edu.cn', path: '/', expires: -1 }
-        ]
-      },
-      fetchImpl: async (url, init = {}) => {
-        const parsed = new URL(url);
-        if (parsed.origin === 'https://jwxk.jnu.edu.cn' && parsed.pathname === '/') {
-          return new Response('<html><body>Static shell</body></html>', {
-            status: 200,
-            headers: { 'content-type': 'text/html' }
-          });
-        }
-        if (parsed.pathname === '/xsxkapp/sys/xsxkapp/student/2026000001.do') {
-          assert.equal(init.headers?.token, 'browser-token-from-stale');
-          return new Response(JSON.stringify(makeStudentPayload()), {
-            status: 200,
-            headers: { 'content-type': 'application/json' }
-          });
-        }
-        return new Response('missing', { status: 404 });
-      },
-      browserSsoImpl: async () => {
-        staleFallbackBrowserCalls += 1;
-        return {
-          ok: true,
-          cookies: [
-            casCookie,
-            { name: 'WEU', value: 'fresh-browser-jwxk', domain: 'jwxk.jnu.edu.cn', path: '/', expires: -1 }
-          ],
-          jwxk: { token: 'browser-token-from-stale', studentCode: '2026000001', savedAt: '2026-12-24T00:00:00.000Z' }
-        };
-      },
-      persist: false
-    });
-    assert.equal(staleFallbackBrowserCalls, 1);
-    assert.equal(staleCookieRes.count, 3);
-
-    // 4. Empty 200 body on API triggers emptyBodyMeansAuthExpired -> CAS/browser SSO recovery instead of UPSTREAM_CHANGED.
-    let emptyBodyRetries = 0;
-    const emptyBodyRes = await listJwxkRounds({
-      state: {
-        cookies: [
-          casCookie,
-          { name: 'WEU', value: 'expired-jwxk', domain: 'jwxk.jnu.edu.cn', path: '/', expires: -1 }
-        ],
-        jwxk: { token: 'expired-tok', studentCode: '2026000001' }
-      },
-      fetchImpl: async (url, init = {}) => {
-        const parsed = new URL(url);
-        if (parsed.pathname === '/xsxkapp/sys/xsxkapp/student/2026000001.do') {
-          if (init.headers?.token === 'expired-tok') {
-            return new Response('', { status: 200, headers: { 'content-type': 'text/html' } });
-          }
-          assert.equal(init.headers?.token, 'recovered-after-empty');
-          return new Response(JSON.stringify(makeStudentPayload()), {
-            status: 200,
-            headers: { 'content-type': 'application/json' }
-          });
-        }
-        return new Response('<html><body>SPA</body></html>', { status: 200, headers: { 'content-type': 'text/html' } });
-      },
-      browserSsoImpl: async () => {
-        emptyBodyRetries += 1;
-        return {
-          ok: true,
-          cookies: [
-            casCookie,
-            { name: 'WEU', value: 'recovered-jwxk', domain: 'jwxk.jnu.edu.cn', path: '/', expires: -1 }
-          ],
-          jwxk: { token: 'recovered-after-empty', studentCode: '2026000001', savedAt: '2026-12-24T00:00:00.000Z' }
-        };
-      },
-      persist: false
-    });
-    assert.equal(emptyBodyRetries, 1);
-    assert.equal(emptyBodyRes.count, 3);
-  } finally {
-    if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;
-  }
-});
-
 test('jwxk CLI contract in mock mode and INVALID_ARGUMENT validation', async () => {
   const rounds = await invoke(['jwxk', 'rounds', '--raw']);
   assert.equal(rounds.code, 0);
@@ -1349,12 +1128,12 @@ test('jwxk single-login CAS SSO handles stale state.jwxk, redirectUrls/finalHtml
           return new Response(null, {
             status: 302,
             headers: {
-              location: 'https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/*default/index.do?number=ENC_FROM_REDIRECT',
+              location: 'https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/*default/index.do?number=ENC%2BFROM_REDIRECT',
               'set-cookie': 'WEU=jwxk-fresh-1; Path=/; HttpOnly'
             }
           });
         }
-        if (parsed.pathname === '/xsxkapp/sys/xsxkapp/*default/index.do' && parsed.searchParams.get('number') === 'ENC_FROM_REDIRECT') {
+        if (parsed.pathname === '/xsxkapp/sys/xsxkapp/*default/index.do' && parsed.searchParams.get('number') === 'ENC+FROM_REDIRECT') {
           return new Response(null, {
             status: 302,
             headers: { location: 'https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/*default/index.do' }
@@ -1364,7 +1143,7 @@ test('jwxk single-login CAS SSO handles stale state.jwxk, redirectUrls/finalHtml
           return new Response('<html><body>JWXK App</body></html>', { status: 200, headers: { 'content-type': 'text/html' } });
         }
         if (parsed.pathname === '/xsxkapp/sys/xsxkapp/student/register.do') {
-          assert.equal(parsed.searchParams.get('number'), 'ENC_FROM_REDIRECT');
+          assert.equal(parsed.searchParams.get('number'), 'ENC+FROM_REDIRECT');
           return new Response(JSON.stringify({
             code: '1',
             data: { token: 'fresh-jwxk-token-1', number: '2026000001' }
@@ -1621,6 +1400,81 @@ test('jwxk single-login CAS SSO handles stale state.jwxk, redirectUrls/finalHtml
     });
     assert.equal(browserCalls5, 1);
     assert.equal(res5.count, 3);
+
+    // 6. Stale jwxk cookie WITHOUT state.jwxk where GET / returns a stale number hint and register.do returns HTTP 200 code:'0' ->
+    //    allowCasFallback triggers fresh CAS exchange + register.do and succeeds!
+    let registerCalls6 = 0;
+    const res6 = await listJwxkRounds({
+      state: {
+        cookies: [
+          casCookie,
+          { name: 'WEU', value: 'stale-weu-6', domain: 'jwxk.jnu.edu.cn', path: '/', expires: -1 }
+        ]
+      },
+      browserSsoImpl: null,
+      persist: false,
+      fetchImpl: async (url, init = {}) => {
+        const parsed = new URL(url);
+        const cookie = String(init.headers?.Cookie ?? '');
+        if (parsed.origin === 'https://jwxk.jnu.edu.cn' && parsed.pathname === '/') {
+          if (cookie.includes('WEU=stale-weu-6')) {
+            return new Response('<html><script>fetch("/xsxkapp/sys/xsxkapp/student/register.do?number=STALE_NUM_6");</script></html>', {
+              status: 200,
+              headers: { 'content-type': 'text/html' }
+            });
+          }
+          if (cookie.includes('WEU=fresh-weu-6')) {
+            return new Response('<html><script>fetch("/xsxkapp/sys/xsxkapp/student/register.do?number=FRESH_NUM_6");</script></html>', {
+              status: 200,
+              headers: { 'content-type': 'text/html' }
+            });
+          }
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjwxk.jnu.edu.cn%2Fxsxkapp%2Fsys%2Fxsxkapp%2F*default%2Findex.do' }
+          });
+        }
+        if (parsed.origin === 'https://icas.jnu.edu.cn') {
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/*default/index.do?ticket=ST-6' }
+          });
+        }
+        if (parsed.pathname === '/xsxkapp/sys/xsxkapp/*default/index.do') {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: 'https://jwxk.jnu.edu.cn/',
+              'set-cookie': 'WEU=fresh-weu-6; Path=/; HttpOnly'
+            }
+          });
+        }
+        if (parsed.pathname === '/xsxkapp/sys/xsxkapp/student/register.do') {
+          registerCalls6 += 1;
+          if (parsed.searchParams.get('number') === 'STALE_NUM_6') {
+            return new Response(JSON.stringify({ code: '0', msg: '登录已失效' }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            });
+          }
+          assert.equal(parsed.searchParams.get('number'), 'FRESH_NUM_6');
+          return new Response(JSON.stringify({ code: '1', data: { token: 'fresh-token-6', number: '2026000001' } }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          });
+        }
+        if (parsed.pathname === '/xsxkapp/sys/xsxkapp/student/2026000001.do') {
+          assert.equal(init.headers?.token, 'fresh-token-6');
+          return new Response(JSON.stringify(makeStudentPayload()), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          });
+        }
+        return new Response('missing', { status: 404 });
+      }
+    });
+    assert.equal(registerCalls6, 2);
+    assert.equal(res6.count, 3);
   } finally {
     if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;
   }

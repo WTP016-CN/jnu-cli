@@ -643,6 +643,29 @@ async function bootstrapJwxkSession(
 
   let { token, studentCode, number } = hints;
 
+  const tryRecoverViaCas = async () => {
+    const existingBootstrapped = typeof getBootstrappedSession === 'function' ? getBootstrappedSession() : null;
+    if (isFreshSession(existingBootstrapped)) {
+      return { ...existingBootstrapped, fromCache: false };
+    }
+    if (!allowCasFallback || typeof exchangeCas !== 'function') {
+      return null;
+    }
+    let exchange = await exchangeCas();
+    let bootstrapped = typeof getBootstrappedSession === 'function' ? getBootstrappedSession() : null;
+    if (exchange?.ok && isFreshSession(bootstrapped)) {
+      return { ...bootstrapped, fromCache: false };
+    }
+    if (!exchange?.ok && exchange?.reason === 'already-exchanged') {
+      exchange = await exchangeCas({ preferBrowser: true });
+      bootstrapped = typeof getBootstrappedSession === 'function' ? getBootstrappedSession() : null;
+      if (exchange?.ok && isFreshSession(bootstrapped)) {
+        return { ...bootstrapped, fromCache: false };
+      }
+    }
+    return null;
+  };
+
   if (number && (!token || !studentCode)) {
     const registerPath = `${JWXK_REGISTER_PATH}?number=${encodeURIComponent(number)}`;
     const registerRes = await requestJson('GET', registerPath, {
@@ -655,6 +678,8 @@ async function bootstrapJwxkSession(
       || (registerRes.code !== '1' && registerRes.code !== 1)
       || isTruthyFlag(registerRes.keyExpired)
     ) {
+      const recovered = await tryRecoverViaCas();
+      if (recovered) return recovered;
       const msg = String(registerRes?.msg ?? registerRes?.message ?? '').trim();
       throw new CliError('LOGIN_REQUIRED', msg || 'jwxk.jnu.edu.cn student/register.do bootstrap failed.', {
         hint: LOGIN_HINT,

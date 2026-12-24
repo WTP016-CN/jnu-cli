@@ -43,10 +43,11 @@ export class CookieJar {
         } else {
           this.cookies[index] = cookie;
         }
+        this.dirty = true;
       } else if (!expired) {
         this.cookies.push(cookie);
+        this.dirty = true;
       }
-      this.dirty = true;
     }
   }
 

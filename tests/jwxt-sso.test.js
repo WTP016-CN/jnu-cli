@@ -359,14 +359,16 @@ test('JwxtClient performs one-shot reactive CAS retry on stale cookies across 30
   }
 });
 
-test('resolveStudentId retries via JWXT_LOGIN_URL or browserSsoImpl while preserving /jwapp cookies when AMP userDesktopInfo is not logged in', async () => {
+test('resolveStudentId retries via JWXT_LOGIN_URL or browserSsoImpl and re-binds active JWXT app roles when cookies are replaced', async () => {
   const prevBackend = process.env.JNU_BACKEND;
   delete process.env.JNU_BACKEND;
 
   let browserCalls = 0;
+  const roleBoundSessions = new Set();
   const fetchImpl = async (url, init = {}) => {
     const parsed = new URL(url);
     const cookie = String(init.headers?.Cookie ?? '');
+    const sessionId = cookie.match(/JSESSIONID=([^;]+)/)?.[1] ?? null;
 
     if (parsed.pathname === '/jwapp/sys/xjxxbg/*default/index.do') {
       if (parsed.searchParams.get('ticket') === 'ST-jwapp') {
@@ -405,7 +407,8 @@ test('resolveStudentId retries via JWXT_LOGIN_URL or browserSsoImpl while preser
     }
 
     if (parsed.pathname === `/jwapp/sys/funauthapp/api/changeAppRole/xjxxbg/${STUDENT_ROLE_ID}.do`) {
-      assert.match(cookie, /JSESSIONID=jwapp-ok/);
+      assert.ok(sessionId === 'jwapp-ok' || sessionId === 'browser-new-jwapp');
+      roleBoundSessions.add(sessionId);
       return new Response(JSON.stringify({ success: true }), {
         status: 200,
         headers: { 'content-type': 'application/json' }
@@ -433,7 +436,11 @@ test('resolveStudentId retries via JWXT_LOGIN_URL or browserSsoImpl while preser
     }
 
     if (parsed.pathname === '/jwapp/sys/xjxxbg/modules/xsxxbgsq/cxxsjbxx.do') {
-      assert.match(cookie, /JSESSIONID=jwapp-ok/);
+      // Simulate real JWXT: reject with HTTP 403 unless the current session ID bound its role via changeAppRole
+      if (!sessionId || !roleBoundSessions.has(sessionId)) {
+        return new Response('Forbidden', { status: 403 });
+      }
+      assert.equal(sessionId, 'browser-new-jwapp');
       assert.equal(new URLSearchParams(init.body).get('XH'), '23000001');
       return new Response(JSON.stringify({
         code: '0',
@@ -455,12 +462,15 @@ test('resolveStudentId retries via JWXT_LOGIN_URL or browserSsoImpl while preser
         apps: ['xjxxbg'],
         state: { cookies: [CAS_COOKIE] },
         fetchImpl,
-        browserSsoImpl: async ({ state }) => {
+        browserSsoImpl: async () => {
           browserCalls += 1;
+          // Mirror real silentBrowserSso + exportSession({ targetHost: 'jw.jnu.edu.cn' }):
+          // replaces jw.jnu.edu.cn JSESSIONID with a fresh browser session that has not called changeAppRole yet.
           return {
             ok: true,
             cookies: [
-              ...state.cookies,
+              CAS_COOKIE,
+              { name: 'JSESSIONID', value: 'browser-new-jwapp', domain: 'jw.jnu.edu.cn', path: '/', expires: -1 },
               { name: 'MOD_AMP_AUTH', value: 'amp-browser-ok', domain: '.jnu.edu.cn', path: '/', expires: -1 }
             ]
           };
@@ -469,6 +479,8 @@ test('resolveStudentId retries via JWXT_LOGIN_URL or browserSsoImpl while preser
       }
     );
     assert.equal(browserCalls, 1);
+    assert.equal(roleBoundSessions.has('jwapp-ok'), true);
+    assert.equal(roleBoundSessions.has('browser-new-jwapp'), true);
     assert.equal(profileRes.profile.studentNumber, '23000001');
     assert.equal(profileRes.profile.major, '计算机科学与技术');
 

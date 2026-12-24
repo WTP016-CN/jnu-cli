@@ -51,7 +51,7 @@ export async function login({ browser, service, timeoutMs = LOGIN_TIMEOUT_MS } =
   const { context } = launched;
   process.stderr.write(`Opened ${launched.browser.label}. Finish JNU unified-auth login at icas.jnu.edu.cn in the window (timeout ${Math.round(timeoutMs / 1000)}s).\n`);
   try {
-    if (targetUrl && existing) {
+    if (targetUrl) {
       await hydrateContextCookies(context, existing, { excludeHost: safeHostname(targetUrl) });
     }
     const page = context.pages()[0] ?? await context.newPage();
@@ -110,7 +110,7 @@ export async function refresh({ browser, service } = {}) {
   });
   const { context } = launched;
   try {
-    if (existing) {
+    if (existing || targetUrl) {
       await hydrateContextCookies(context, existing, {
         excludeHost: targetUrl ? safeHostname(targetUrl) : null
       });
@@ -155,7 +155,7 @@ export async function status() {
   if (!state) {
     return { loggedIn: false, reason: 'session-missing', statePath: statePath(), hint: LOGIN_HINT };
   }
-  const client = await createClient();
+  const client = await createClient({ browserSsoImpl: null });
   if (!client.hasSession()) {
     return { loggedIn: false, reason: 'session-missing', statePath: statePath(), hint: LOGIN_HINT };
   }

@@ -114,7 +114,9 @@ test('cookie jar matches subdomains, paths, and Set-Cookie updates', () => {
   assert.equal(jar.header('https://jw.jnu.edu.cn/jwapp/sys/wdkb'), 'sid=v1');
   assert.equal(jar.header('https://jw.jnu.edu.cn/other'), '');
   jar.store('https://jw.jnu.edu.cn/jwapp/sys/wdkb', ['sid=v2; Path=/jwapp; HttpOnly']);
-  assert.equal(jar.header('https://jw.jnu.edu.cn/jwapp/sys/wdkb'), 'sid=v2');
+  assert.equal(jar.header('https://jw.jnu.edu.cn/jwapp/sys/wdkb'), 'sid=v2; sid=v1');
+  jar.store('https://jw.jnu.edu.cn/jwapp/sys/wdkb', ['sid=v3; Domain=jnu.edu.cn; Path=/jwapp; HttpOnly']);
+  assert.equal(jar.header('https://jw.jnu.edu.cn/jwapp/sys/wdkb'), 'sid=v2; sid=v3');
   assert.equal(jar.dirty, true);
 });
 
