@@ -346,6 +346,164 @@ test('fee module replays cw.jnu.edu.cn endpoints via direct CAS ticket exchange 
       }),
       (err) => err.code === 'LOGIN_REQUIRED' && exitCodeFor(err.code) === 3
     );
+
+    // Stale ASP.NET_SessionId + valid CASTGC + HTTP 200 islogined=false -> auto CAS exchange & single retry succeeds.
+    const staleFeeCalls = [];
+    const staleFeeRes = await listUnpaidFees({
+      state: {
+        cookies: [
+          { name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 },
+          { name: 'ASP.NET_SessionId', value: 'expired-fee', domain: 'cw.jnu.edu.cn', path: '/', expires: -1 }
+        ]
+      },
+      fetchImpl: async (url, init = {}) => {
+        const parsed = new URL(url);
+        const cookie = String(init.headers?.Cookie ?? '');
+        staleFeeCalls.push({ url: parsed.href, cookie });
+        if (parsed.origin === 'https://cw.jnu.edu.cn' && parsed.pathname === '/fee/passport/islogined') {
+          const active = cookie.includes('ASP.NET_SessionId=fee-refreshed');
+          return new Response(active ? 'true' : 'false', {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          });
+        }
+        if (parsed.origin === 'https://cw.jnu.edu.cn' && parsed.pathname === '/fee/PayList.html') {
+          if (parsed.searchParams.get('ticket') === 'ST-fee-retry') {
+            return new Response('<html>PayList</html>', {
+              status: 200,
+              headers: {
+                'content-type': 'text/html',
+                'set-cookie': 'ASP.NET_SessionId=fee-refreshed; Path=/; HttpOnly'
+              }
+            });
+          }
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fcw.jnu.edu.cn%2Ffee%2FPayList.html' }
+          });
+        }
+        if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'https://cw.jnu.edu.cn/fee/PayList.html?ticket=ST-fee-retry' }
+          });
+        }
+        if (parsed.origin === 'https://cw.jnu.edu.cn' && parsed.pathname === '/fee/sf/Home/QueryFeeInfo') {
+          assert.match(cookie, /ASP\.NET_SessionId=fee-refreshed/);
+          return new Response(JSON.stringify({
+            total: 1,
+            data: [{ Id: 2000002, Year: 2026, ChargeProject: { Code: '244080', Name: '高等学校住宿费' }, Receivable: 1800, Paid: 0, ReceivableBalance: 1800 }]
+          }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response('unexpected', { status: 404 });
+      },
+      persist: false
+    });
+    assert.equal(staleFeeRes.count, 1);
+    assert.equal(staleFeeCalls.filter((c) => c.url.includes('icas.jnu.edu.cn')).length, 1);
+
+    // Static HTML JS redirect (location="/cas") succeeds via pure HTTP CAS exchange.
+    const jsRedirectCalls = [];
+    const jsRedirectRes = await listUnpaidFees({
+      state: {
+        cookies: [{ name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 }]
+      },
+      fetchImpl: async (url, init = {}) => {
+        const parsed = new URL(url);
+        const cookie = String(init.headers?.Cookie ?? '');
+        jsRedirectCalls.push(parsed.href);
+        if (parsed.origin === 'https://cw.jnu.edu.cn' && parsed.pathname === '/fee/PayList.html') {
+          if (parsed.searchParams.get('ticket') === 'ST-fee-js') {
+            return new Response('<html>PayList ready</html>', {
+              status: 200,
+              headers: {
+                'content-type': 'text/html',
+                'set-cookie': 'ASP.NET_SessionId=fee-js-session; Path=/; HttpOnly'
+              }
+            });
+          }
+          return new Response('<html><script>location="/cas"</script></html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html' }
+          });
+        }
+        if (parsed.origin === 'https://cw.jnu.edu.cn' && parsed.pathname === '/cas') {
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fcw.jnu.edu.cn%2Ffee%2FPayList.html' }
+          });
+        }
+        if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'https://cw.jnu.edu.cn/fee/PayList.html?ticket=ST-fee-js' }
+          });
+        }
+        if (parsed.pathname === '/fee/passport/islogined') {
+          return new Response(cookie.includes('ASP.NET_SessionId=fee-js-session') ? 'true' : 'false', {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          });
+        }
+        if (parsed.pathname === '/fee/sf/Home/QueryFeeInfo') {
+          return new Response(JSON.stringify({
+            total: 1,
+            data: [{ Id: 2000003, Year: 2026, ChargeProject: { Code: '243060', Name: '高等学校学费' }, Receivable: 6850, Paid: 0, ReceivableBalance: 6850 }]
+          }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response('unexpected', { status: 404 });
+      },
+      persist: false
+    });
+    assert.equal(jsRedirectRes.count, 1);
+    assert.equal(jsRedirectRes.items[0].feeName, '高等学校学费');
+    assert.ok(jsRedirectCalls.includes('https://cw.jnu.edu.cn/cas'));
+
+    // Pure SPA PayList.html without inline redirect falls back once to browserSsoImpl and succeeds.
+    let browserSsoCalls = 0;
+    const browserFallbackRes = await listUnpaidFees({
+      state: {
+        cookies: [{ name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 }]
+      },
+      fetchImpl: async (url, init = {}) => {
+        const parsed = new URL(url);
+        const cookie = String(init.headers?.Cookie ?? '');
+        if (parsed.origin === 'https://cw.jnu.edu.cn' && parsed.pathname === '/fee/PayList.html') {
+          return new Response('<html><body><div id="app">Loading...</div></body></html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html' }
+          });
+        }
+        if (parsed.pathname === '/fee/passport/islogined') {
+          return new Response(cookie.includes('ASP.NET_SessionId=fee-browser') ? 'true' : 'false', {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          });
+        }
+        if (parsed.pathname === '/fee/sf/Home/QueryFeeInfo') {
+          return new Response(JSON.stringify({
+            total: 1,
+            data: [{ Id: 2000004, Year: 2026, ChargeProject: { Code: '244080', Name: '高等学校住宿费' }, Receivable: 1800, Paid: 0, ReceivableBalance: 1800 }]
+          }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response('unexpected', { status: 404 });
+      },
+      browserSsoImpl: async ({ service }) => {
+        browserSsoCalls += 1;
+        assert.equal(service, 'fee');
+        return {
+          ok: true,
+          cookies: [
+            { name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 },
+            { name: 'ASP.NET_SessionId', value: 'fee-browser', domain: 'cw.jnu.edu.cn', path: '/', expires: -1 }
+          ]
+        };
+      },
+      persist: false
+    });
+    assert.equal(browserSsoCalls, 1);
+    assert.equal(browserFallbackRes.count, 1);
+    assert.equal(browserFallbackRes.items[0].feeName, '高等学校住宿费');
   } finally {
     if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;
   }
@@ -708,6 +866,165 @@ test('mynet real-mode replay handles CAS exchange, status, quote, and renewSaveO
       calls.slice(callsBeforeOverdue).some((c) => c.url.includes('renewSaveOrder')),
       false
     );
+
+    // Stale JSESSIONID + valid CASTGC + HTTP 200 code=401 -> triggers CAS + Shiro login + single retry.
+    const makeMynetRetryFetch = (staleResponseFactory) => {
+      let shiroAuthed = false;
+      const seen = [];
+      return {
+        seen,
+        fetchImpl: async (url, init = {}) => {
+          const parsed = new URL(url);
+          const cookie = String(init.headers?.Cookie ?? '');
+          seen.push({ method: init.method ?? 'GET', url: parsed.href });
+          if (parsed.origin === 'https://mynet.jnu.edu.cn' && parsed.pathname === '/') {
+            return new Response(null, {
+              status: 302,
+              headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fmynet.jnu.edu.cn%2Fapp%2Flogin' }
+            });
+          }
+          if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
+            return new Response(null, {
+              status: 302,
+              headers: { location: 'https://mynet.jnu.edu.cn/app/login?ticket=ST-mynet-retry' }
+            });
+          }
+          if (parsed.origin === 'https://mynet.jnu.edu.cn' && parsed.pathname === '/app/login') {
+            if (parsed.searchParams.has('ticket')) {
+              return new Response(null, {
+                status: 302,
+                headers: {
+                  location: 'https://mynet.jnu.edu.cn/app/login',
+                  'set-cookie': 'JSESSIONID=mynet-fresh; Path=/; HttpOnly'
+                }
+              });
+            }
+            return new Response('<html>mynet login</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+          }
+          if (parsed.origin === 'https://mynet.jnu.edu.cn' && parsed.pathname === '/app/sys/login') {
+            assert.match(cookie, /JSESSIONID=mynet-fresh/);
+            shiroAuthed = true;
+            return new Response(JSON.stringify({ code: 0, msg: 'success' }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            });
+          }
+          if (parsed.pathname === '/app/customer/servicerecord/list') {
+            if (!shiroAuthed || !cookie.includes('JSESSIONID=mynet-fresh')) {
+              return staleResponseFactory();
+            }
+            return new Response(JSON.stringify({
+              code: 0,
+              page: {
+                list: [{
+                  id: 100001,
+                  serviceAccount: '2026000001',
+                  networkTypeId: 130,
+                  networkTypeName: '网络接入服务(双终端)',
+                  fromDate: '2026-09-01 00:00:00',
+                  toDate: '2027-01-01 00:00:00',
+                  campus: '番禺校区',
+                  serviceType: 'internet',
+                  mynetHasPrivileges: true,
+                  mynetHasRenewPrivileges: true
+                }]
+              }
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+          }
+          if (parsed.pathname === '/app/customer/networktype/info/130') {
+            return new Response(JSON.stringify({
+              code: 0,
+              networkType: { id: 130, campus: '番禺校区', serviceName: '网络接入服务(双终端)', serviceMoney: 30, yearFee: 300 }
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+          }
+          return new Response('missing', { status: 404 });
+        }
+      };
+    };
+
+    const staleMynetState = {
+      cookies: [
+        { name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 },
+        { name: 'JSESSIONID', value: 'mynet-stale', domain: 'mynet.jnu.edu.cn', path: '/', expires: -1 }
+      ]
+    };
+    const json401Run = makeMynetRetryFetch(() => new Response(JSON.stringify({ code: 401, msg: '请先登录' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    }));
+    const recovered401 = await getMynetStatus({
+      state: staleMynetState,
+      fetchImpl: json401Run.fetchImpl,
+      persist: false
+    });
+    assert.equal(recovered401.planName, '网络接入服务(双终端)');
+    assert.ok(json401Run.seen.some((entry) => entry.url === 'https://mynet.jnu.edu.cn/app/sys/login'));
+
+    const emptyBodyRun = makeMynetRetryFetch(() => new Response('', {
+      status: 200,
+      headers: { 'content-type': 'text/html' }
+    }));
+    const recoveredEmpty = await getMynetStatus({
+      state: staleMynetState,
+      fetchImpl: emptyBodyRun.fetchImpl,
+      persist: false
+    });
+    assert.equal(recoveredEmpty.planName, '网络接入服务(双终端)');
+    assert.ok(emptyBodyRun.seen.some((entry) => entry.url === 'https://mynet.jnu.edu.cn/app/sys/login'));
+
+    // When browserSsoImpl authenticates mynet (viaBrowser: true), completeMynetShiroLogin skips redundant POST /app/sys/login.
+    const browserSeen = [];
+    const browserStatus = await getMynetStatus({
+      state: casState,
+      fetchImpl: async (url, init = {}) => {
+        const parsed = new URL(url);
+        const cookie = String(init.headers?.Cookie ?? '');
+        browserSeen.push(parsed.pathname);
+        if (parsed.origin === 'https://mynet.jnu.edu.cn' && parsed.pathname === '/') {
+          return new Response('<html>spa</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+        }
+        if (parsed.pathname === '/app/customer/servicerecord/list') {
+          assert.match(cookie, /JSESSIONID=mynet-browser/);
+          return new Response(JSON.stringify({
+            code: 0,
+            page: {
+              list: [{
+                id: 100001,
+                serviceAccount: '2026000001',
+                networkTypeId: 130,
+                networkTypeName: '网络接入服务(双终端)',
+                fromDate: '2026-09-01 00:00:00',
+                toDate: '2027-01-01 00:00:00',
+                campus: '番禺校区',
+                serviceType: 'internet',
+                mynetHasPrivileges: true,
+                mynetHasRenewPrivileges: true
+              }]
+            }
+          }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        if (parsed.pathname === '/app/customer/networktype/info/130') {
+          return new Response(JSON.stringify({
+            code: 0,
+            networkType: { id: 130, campus: '番禺校区', serviceName: '网络接入服务(双终端)', serviceMoney: 30, yearFee: 300 }
+          }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response('unexpected', { status: 404 });
+      },
+      browserSsoImpl: async ({ service }) => {
+        assert.equal(service, 'mynet');
+        return {
+          ok: true,
+          cookies: [
+            { name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 },
+            { name: 'JSESSIONID', value: 'mynet-browser', domain: 'mynet.jnu.edu.cn', path: '/', expires: -1 }
+          ]
+        };
+      },
+      persist: false
+    });
+    assert.equal(browserStatus.planName, '网络接入服务(双终端)');
+    assert.equal(browserSeen.includes('/app/sys/login'), false);
   } finally {
     if (prevHome === undefined) delete process.env.JNU_CLI_HOME;
     else process.env.JNU_CLI_HOME = prevHome;

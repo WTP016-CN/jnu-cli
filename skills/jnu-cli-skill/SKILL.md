@@ -1,6 +1,6 @@
 ---
 name: jnu-cli-skill
-description: Query and interact with Jinan University (JNU / 暨南大学) campus services via the local `jnu-cli` tool: unified auth (`icas.jnu.edu.cn`), academic services (`jw.jnu.edu.cn`, `jwxk.jnu.edu.cn`), service hall (`ehall.jnu.edu.cn`), campus notices (`www.jnu.edu.cn`), holiday duty schedules (`webapi4.jnu.edu.cn/jqzb/`), student payment (`cw.jnu.edu.cn/fee/PayList.html`), campus network (`mynet.jnu.edu.cn`), off-campus electronic resource remote access (`webvpn.jnu.edu.cn`), library discovery & OPAC (`lib.jnu.edu.cn` / `libjz.jnu.edu.cn`), and laboratory safety (`silab.jnu.edu.cn`). Reuses browser login sessions without handling passwords and strictly prohibits high-frequency access.
+description: Query and interact with Jinan University (JNU / 暨南大学) campus services via the local `jnu-cli` tool: unified auth (`icas.jnu.edu.cn`), academic services (`jw.jnu.edu.cn`, `jwxk.jnu.edu.cn`), service hall (`ehall.jnu.edu.cn`), unified portal (`info.jnu.edu.cn`), campus notices (`www.jnu.edu.cn`), holiday duty schedules (`webapi4.jnu.edu.cn/jqzb/`), student payment (`cw.jnu.edu.cn/fee/PayList.html`), campus network (`mynet.jnu.edu.cn`), off-campus electronic resource remote access (`webvpn.jnu.edu.cn`), library discovery & OPAC (`lib.jnu.edu.cn` / `libjz.jnu.edu.cn`), and laboratory safety (`silab.jnu.edu.cn`). Reuses browser login sessions without handling passwords and strictly prohibits high-frequency access.
 version: 0.3.0
 license: MIT
 ---
@@ -27,18 +27,26 @@ license: MIT
 
 ## Readiness & Login Flow
 
-1. **Unified Auth & JWXT (`icas.jnu.edu.cn` -> `jw.jnu.edu.cn` / subsystems)**:
+1. **Unified Auth & Automatic Single-Login SSO (`icas.jnu.edu.cn` -> all campus services)**:
    - Check status: `jnu-cli auth status`
-   - If `loggedIn: false`, try `jnu-cli auth refresh` once; if it still returns `LOGIN_REQUIRED`, run `jnu-cli auth login` (opens `https://icas.jnu.edu.cn/cas/login`; pass `--service <name>` to open a target service URL directly so it auto-redirects to CAS) and ask the user to complete login in the opened browser window.
-   - Verified/adapted query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `notice list`, `notice view`, `notice download`, `duty list`, `duty view`, `profile`, `catalog`, `program`, `completion summary`, `ehall services`, `fee unpaid/paid/orders`, `mynet status`, `mynet pay`, `webvpn status`, `webvpn resources`, `library search`), while uncaptured commands (`grade credits`, `completion courses`, `jwxk`, `library holdings`) fail closed with `UPSTREAM_NOT_CAPTURED`.
-2. **Library Discovery & OPAC (图书馆检索)**:
+   - If `loggedIn: false`, try `jnu-cli auth refresh` once; if it still returns `LOGIN_REQUIRED`, run `jnu-cli auth login` (opens `https://icas.jnu.edu.cn/cas/login`) and ask the user to complete login once in the opened browser window.
+   - A single `jnu-cli auth login` grants automatic SSO across `jwxt`, `jwxk`, `ehall`, `info`, `fee`, `mynet`, `webvpn`, `notice`, `duty`, and `silab`: daily queries perform pure-HTTP CAS ticket exchange first, and for JS-only SPA services fall back once to silent headless SSO using the saved `CASTGC` (failing closed immediately if ICAS requires login, never bypassing auth/CAPTCHA, and caching host cookies/tokens in `session.json` so subsequent calls remain pure HTTP). Passing `--service <name>` to `auth login`/`auth refresh` is only needed as an optional override/fallback.
+   - Verified/adapted query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `jwxk rounds/selected/courses/detail` [strictly read-only], `notice list`, `notice view`, `notice download`, `duty list`, `duty view`, `profile`, `catalog`, `program`, `completion summary`, `ehall services`, `info home/categories/apps/detail/nav/news`, `fee unpaid/paid/orders`, `mynet status`, `mynet pay`, `webvpn status`, `webvpn resources`, `library search`), while uncaptured commands (`grade credits`, `completion courses`, `library holdings`) fail closed with `UPSTREAM_NOT_CAPTURED`.
+2. **Course Selection (`jwxk.jnu.edu.cn`, Strictly Read-Only)**:
+   - Adapted from captured Wisedu `xsxkapp` endpoints (`student/register.do`, `student/{xh}.do`, `elective/batch.do`, `student/xkxf.do`, `elective/volunteerResult.do`, `elective/courseResult.do`, `elective/publicCourse.do`, `elective/recommendedCourse.do`, `elective/programCourse.do`, `publicinfo/queryjxb.do`); awaiting real-mode verification.
+   - Supports `auth login --service jwxk` (persists `jwxk` `token`/`studentCode` metadata in `session.json` without printing them) and direct-CAS pure-HTTP `student/register.do` token bootstrap, redacts student PII/tokens (`sanitizeJwxkRaw`), and enforces 500ms pacing (`paceKey: 'jwxk'`).
+   - **Strictly read-only**: `jnu-cli` exposes ZERO course-selection/add/drop/volunteer mutation commands. NEVER poll, loop, or scrape `jwxk` endpoints.
+3. **Unified Portal (`info.jnu.edu.cn`, 融合门户 / 统一门户)**:
+   - Adapted from captured portal endpoints (`GET /init`, `GET /findList`, `POST /searchNew`, `POST /morePage`, `POST /getAppFromESById`, `GET /dm/nav/list`, `GET /news?key=...`); awaiting real-mode verification.
+   - Supports direct CAS login (`jnu-cli auth login --service info` / `jnu-cli auth refresh --service info`) and automatic `CASTGC` ticket exchange with exact-host `SESSION` cookies, per-response `secretValue` DES-ECB payload decryption, `code === 101` -> `LOGIN_REQUIRED` mapping, pacing, and strict PII redaction. Example lookup flow: `jnu-cli info apps --keyword 教务` -> `jnu-cli info detail --id <appCode>`.
+4. **Library Discovery & OPAC (图书馆检索)**:
    - No login is required. `jnu-cli library search` uses the captured `lib.jnu.edu.cn`「四海搜索」unified discovery endpoint (`POST /gateway/articlesearch/api/search/asset-search@4`). `jnu-cli library holdings` (`libjz.jnu.edu.cn/opac/search`) still requires captured OPAC traffic and fails closed in real mode.
-3. **SILab (实验室安全管理系统 `silab.jnu.edu.cn`)**:
-   - `jnu-cli silab login` opens `https://silab.jnu.edu.cn` directly (letting it auto-redirect to `icas.jnu.edu.cn`) and saves cookies after the user finishes login.
-   - `jnu-cli silab status` only checks the locally saved cookie state.
-4. **Student Payment & Campus Network (`cw.jnu.edu.cn/fee/...`, `mynet.jnu.edu.cn`, `pay.jnu.edu.cn`)**:
+5. **SILab (实验室安全管理系统 `silab.jnu.edu.cn`)**:
+   - Shares unified `session.json` / `CASTGC`: `jnu-cli silab status` checks both `session.json` and legacy `silab-session.json` (filtering expired cookies and reporting `casSession` + exact-host SILab cookies without making uncaptured network probes).
+   - `jnu-cli silab login` (optional fallback) hydrates saved `session.json` cookies before opening `https://silab.jnu.edu.cn` directly and syncs cookies back to `session.json` and `silab-session.json`.
+6. **Student Payment & Campus Network (`cw.jnu.edu.cn/fee/...`, `mynet.jnu.edu.cn`, `pay.jnu.edu.cn`)**:
    - `jnu-cli fee unpaid`, `jnu-cli fee paid`, `jnu-cli fee orders`, `jnu-cli mynet status`, and `jnu-cli mynet pay` (both `--quote` and order submission -> `pay.jnu.edu.cn` QR via `renewSaveOrder`) are adapted from captured traffic and auto-exchange CAS tickets when `CASTGC` is saved. `mynet pay` enforces a 3-second cooldown lock (`rate-limit.json`); never invoke `mynet pay` repeatedly in a loop.
-5. **Uncaptured systems**:
+7. **Uncaptured systems**:
    - If any command returns `UPSTREAM_NOT_CAPTURED`, ask the user to run `jnu-cli dev capture` (or export a HAR and run `jnu-cli dev import-har --file <path>`), then adapt the module from the recorded traffic.
    - Never guess endpoints, and never bypass JNU unified authentication or campus-network access controls.
 
@@ -65,8 +73,17 @@ license: MIT
 | Personal training program (个人培养方案) | `jnu-cli program view [--program-id ID] [--category 分组] [--search 关键词]` |
 | Search university-wide training programs | `jnu-cli program search [--name 方案名] [--grade 年级] [--college 学院] [--major 专业] [--page 1] [--limit 20]` |
 | Search university-wide course offerings | `jnu-cli catalog search [--term YYYY-N] [--name 课程名] [--code 课程代码] [--teacher 教师] [--department 院系] [--campus 校区]` |
-| Course selection rounds / selected / catalog (read-only) | `jnu-cli jwxk rounds` / `jnu-cli jwxk selected` / `jnu-cli jwxk courses [--search 关键词] [--campus 校区]` |
+| Course selection rounds & available tabs (read-only) | `jnu-cli jwxk rounds` |
+| Selected / volunteer courses & credit summary (read-only) | `jnu-cli jwxk selected [--round-id ID]` |
+| Search selectable courses by tab/campus/keyword (read-only) | `jnu-cli jwxk courses [--round-id ID] [--type TJKC\|FANKC\|XGXK\|QXKC] [--search 关键词] [--category 类别] [--campus 校区] [--page 1] [--limit 30]` |
+| Teaching class detail, exam slots & enrollment limits (read-only) | `jnu-cli jwxk detail --class-id ID [--round-id ID]` |
 | Online service hall student catalog (`ehall`) | `jnu-cli ehall services [--category 分类] [--search 关键词] [--limit 50]` |
+| Unified portal home overview (`info.jnu.edu.cn`, frequent/recent apps & stats) | `jnu-cli info home` |
+| Unified portal catalog taxonomy (service types, topics & unit groups) | `jnu-cli info categories [--section types\|topics\|units] [--search 关键词]` |
+| Search/list unified portal systems & services (`info.jnu.edu.cn`) | `jnu-cli info apps [--keyword 关键词] [--type 信息系统] [--topic 教务/教学] [--dep 单位] [--page 1] [--limit 10]` |
+| View portal app metadata, target URL & service guide | `jnu-cli info detail --id <appCode>` |
+| List portal top or personal navigation links | `jnu-cli info nav [--type top\|personal]` |
+| List portal news, notices, meetings & official documents | `jnu-cli info news [--category schoolNotice\|schoolNews\|academic\|weeklyMeeting\|officialDocument] [--limit N]` |
 | Student academic record & profile | `jnu-cli profile view` |
 | Teaching evaluation completion status | `jnu-cli eval status [--term YYYY-N]` |
 | Pending teaching evaluation questionnaires | `jnu-cli eval list [--term YYYY-N]` |
@@ -90,7 +107,7 @@ Term format is `YYYY-N` where `YYYY` is the start year of the academic year (for
 
 ## Error Handling (`error.code`)
 
-- `LOGIN_REQUIRED` → run `jnu-cli auth refresh` / `jnu-cli auth login` (or `jnu-cli silab login` for SILab) and wait for the user.
+- `LOGIN_REQUIRED` → run `jnu-cli auth refresh` / `jnu-cli auth login` (pass `--service <name>` or `jnu-cli silab login` only as a fallback if a specific service still asks for interactive login) and wait for the user.
 - `UPSTREAM_NOT_CAPTURED` → the real JNU endpoint is not recorded yet; use `dev capture` or `dev import-har` with the user, and do not guess the API.
 - `RATE_LIMITED` → **stop immediately**; do not retry or loop.
 - `BROWSER_UNAVAILABLE` → tell the user to install Chrome/Edge or run `npx playwright install chromium`.

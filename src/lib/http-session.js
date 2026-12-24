@@ -1,4 +1,12 @@
-import { AUTH_HOST_PATTERN, exchangeCasTicket, hasCasSession, hasHostSession } from './cas.js';
+import { silentBrowserSso } from './browser-sso.js';
+import {
+  AUTH_HOST_PATTERN,
+  exchangeCasTicket,
+  extractHtmlRedirect,
+  hasCasSession,
+  hasHostSession,
+  isLoginPageHtml
+} from './cas.js';
 import { CookieJar, readSetCookies } from './cookies.js';
 import { CliError } from './errors.js';
 import { paceRequest } from './rate-limit.js';
@@ -7,26 +15,40 @@ import { loadState, saveState } from './state.js';
 const DEFAULT_TIMEOUT_MS = 20000;
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) jnu-cli/0.3';
 const AUTH_HTML_PATTERN = /icas\.jnu\.edu\.cn|auth\d*\.jnu\.edu\.cn|统一身份认证|passport\/login/i;
-const HTML_LOGIN_PAGE_PATTERN =
-  /<title\b[^>]*>[^<]*(?:统一身份认证|Central Authentication Service|CAS\b|用户登录|单点登录)[^<]*<\/title>|<form\b[^>]*action\s*=\s*["'][^"']*(?:\/cas\/login|passport\/login|icas\.jnu\.edu\.cn|auth\d*\.jnu\.edu\.cn)[^"']*["']|window\.location(?:\.href)?\s*=\s*["']https?:\/\/(?:icas|auth\d*)\.jnu\.edu\.cn/i;
+
+function isAuthHtmlPage(html, currentUrl) {
+  if (isLoginPageHtml(html)) return true;
+  const redirect = extractHtmlRedirect(html, currentUrl);
+  if (!redirect) return false;
+  try {
+    const next = new URL(redirect, currentUrl);
+    return AUTH_HOST_PATTERN.test(next.hostname) || /\/cas(?:\/|$)|passport\/login/i.test(next.pathname);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Run an operation against a *.jnu.edu.cn HTTP service using the saved
- * CookieJar, automatically performing direct-URL ICAS ticket exchange when
- * only CASTGC is present or when a 302/401/login-page occurs once.
+ * CookieJar, automatically performing direct-URL ICAS ticket exchange (and
+ * optional one-shot silent headless SSO fallback for JS/SPA services) when
+ * only CASTGC is present or when a 302/401/login-page/auth-expired JSON occurs.
  */
 export async function withServiceSession(
   {
     host,
     entryUrl,
+    service = null,
     paceKey,
     paceMs = 350,
     loginHint,
     exactHostCookie = true,
     afterCasExchange,
     emptyBodyMeansAuthExpired = false,
+    isAuthExpiredJson = null,
     state,
     fetchImpl,
+    browserSsoImpl,
     persist = true
   },
   fn
@@ -42,8 +64,12 @@ export async function withServiceSession(
   let stateDirty = false;
   const jar = new CookieJar(sessionState.cookies);
   const activeFetch = fetchImpl ?? globalThis.fetch;
+  const activeBrowserSso = browserSsoImpl !== undefined
+    ? browserSsoImpl
+    : (fetchImpl === undefined && process.env.JNU_BACKEND !== 'mock' && service ? silentBrowserSso : null);
   const defaultOrigin = new URL(entryUrl).origin;
   let casExchanged = false;
+  let browserSsoAttempted = false;
 
   function updateState(patch) {
     if (!patch || typeof patch !== 'object') return workingState;
@@ -144,36 +170,54 @@ export async function withServiceSession(
       }
 
       const text = await response.text().catch(() => '');
+      let parsed;
+      let jsonOk = false;
       try {
-        return JSON.parse(text);
+        parsed = JSON.parse(text);
+        jsonOk = true;
       } catch {
-        if (AUTH_HTML_PATTERN.test(text)) {
-          if (attempt === 0 && retryOnCas) {
-            const exchange = await tryCasExchange();
-            if (exchange.ok) continue;
-          }
-          throw new CliError('LOGIN_REQUIRED', `${host} returned a unified-authentication login page.`, {
-            hint: loginHint
-          });
+        jsonOk = false;
+      }
+
+      if (jsonOk) {
+        if (
+          attempt === 0
+          && retryOnCas
+          && typeof isAuthExpiredJson === 'function'
+          && isAuthExpiredJson(parsed, { pathname, status: response.status })
+        ) {
+          const exchange = await tryCasExchange();
+          if (exchange.ok) continue;
         }
-        if (emptyBodyMeansAuthExpired && text.trim() === '') {
-          if (attempt === 0 && retryOnCas) {
-            const exchange = await tryCasExchange();
-            if (exchange.ok) continue;
-          }
-          throw new CliError('LOGIN_REQUIRED', `${host} returned an empty response for ${pathname} (session missing or expired).`, {
-            hint: loginHint,
-            details: { status: response.status }
-          });
+        return parsed;
+      }
+
+      if (AUTH_HTML_PATTERN.test(text) || isAuthHtmlPage(text, targetUrl)) {
+        if (attempt === 0 && retryOnCas) {
+          const exchange = await tryCasExchange();
+          if (exchange.ok) continue;
         }
-        throw new CliError('UPSTREAM_CHANGED', `${host} returned non-JSON content for ${pathname} (HTTP ${response.status}).`, {
-          hint: `The ${host} API response shape may have changed, or the service session is not active. Re-run with \`--raw\`, or capture traffic with \`jnu-cli dev capture\`, then update the parser.`,
-          details: {
-            status: response.status,
-            snippet: text.slice(0, 200)
-          }
+        throw new CliError('LOGIN_REQUIRED', `${host} returned a unified-authentication login page.`, {
+          hint: loginHint
         });
       }
+      if (emptyBodyMeansAuthExpired && text.trim() === '') {
+        if (attempt === 0 && retryOnCas) {
+          const exchange = await tryCasExchange();
+          if (exchange.ok) continue;
+        }
+        throw new CliError('LOGIN_REQUIRED', `${host} returned an empty response for ${pathname} (session missing or expired).`, {
+          hint: loginHint,
+          details: { status: response.status }
+        });
+      }
+      throw new CliError('UPSTREAM_CHANGED', `${host} returned non-JSON content for ${pathname} (HTTP ${response.status}).`, {
+        hint: `The ${host} API response shape may have changed, or the service session is not active. Re-run with \`--raw\`, or capture traffic with \`jnu-cli dev capture\`, then update the parser.`,
+        details: {
+          status: response.status,
+          snippet: text.slice(0, 200)
+        }
+      });
     }
 
     throw new CliError('LOGIN_REQUIRED', `${host} session expired.`, { hint: loginHint });
@@ -296,7 +340,7 @@ export async function withServiceSession(
         }
 
         const html = await response.text().catch(() => '');
-        if (HTML_LOGIN_PAGE_PATTERN.test(html)) {
+        if (isAuthHtmlPage(html, currentUrl)) {
           if (attempt === 0 && retryOnCas) {
             const exchange = await tryCasExchange();
             if (exchange.ok) {
@@ -470,7 +514,7 @@ export async function withServiceSession(
         const isHtml = /^\s*(?:text\/html|application\/xhtml\+xml)\b/i.test(contentType);
         if (isHtml) {
           const snippet = buffer.subarray(0, 8192).toString('utf8');
-          if (HTML_LOGIN_PAGE_PATTERN.test(snippet)) {
+          if (isAuthHtmlPage(snippet, currentUrl)) {
             if (attempt === 0 && retryOnCas) {
               const exchange = await tryCasExchange();
               if (exchange.ok) {
@@ -517,16 +561,33 @@ export async function withServiceSession(
     throw new CliError('LOGIN_REQUIRED', `${host} session expired.`, { hint: loginHint });
   }
 
-  async function tryCasExchange() {
-    if (casExchanged) {
+  async function tryBrowserSsoFallback() {
+    if (browserSsoAttempted) {
       return { attempted: false, ok: false, reason: 'already-exchanged' };
+    }
+    if (!activeBrowserSso || !service) {
+      return { attempted: false, ok: false, reason: 'browser-sso-unavailable' };
     }
     if (!hasCasSession(jar.cookies)) {
       return { attempted: false, ok: false, reason: 'no-cas-session' };
     }
-    casExchanged = true;
-    const result = await exchangeCasTicket(jar, entryUrl, { fetchImpl: activeFetch });
-    if (result.ok && typeof afterCasExchange === 'function') {
+    browserSsoAttempted = true;
+    const sso = await activeBrowserSso({
+      service,
+      state: { ...workingState, cookies: jar.toJSON() },
+      persist: false
+    });
+    if (!sso?.ok) {
+      return { attempted: true, ok: false, reason: sso?.reason ?? 'browser-sso-failed', viaBrowser: true };
+    }
+    if (Array.isArray(sso.cookies)) {
+      jar.replaceCookies(sso.cookies);
+    }
+    if (sso.jwxk && typeof sso.jwxk === 'object') {
+      updateState({ jwxk: sso.jwxk });
+    }
+    const result = { attempted: true, ...sso, ok: true, viaBrowser: true };
+    if (typeof afterCasExchange === 'function') {
       await afterCasExchange({
         jar,
         requestJson,
@@ -534,29 +595,94 @@ export async function withServiceSession(
         requestBinary,
         state: workingState,
         updateState,
-        exchange: result
+        exchange: result,
+        viaBrowser: true
       });
     }
-    return { attempted: true, ...result };
+    return result;
   }
 
-  if (!hasHostSession(jar.cookies, host, { exactHost: exactHostCookie })) {
-    if (hasCasSession(jar.cookies)) {
-      const exchange = await tryCasExchange();
-      if (!exchange.ok) {
-        throw new CliError('LOGIN_REQUIRED', `Failed to establish ${host} session via unified authentication.`, {
-          hint: loginHint,
-          details: { reason: exchange.reason }
-        });
-      }
-    } else {
-      throw new CliError('LOGIN_REQUIRED', `No saved JNU session was found for ${host}.`, {
-        hint: loginHint
-      });
+  async function tryCasExchange({ preferBrowser = false } = {}) {
+    if (!hasCasSession(jar.cookies)) {
+      return { attempted: false, ok: false, reason: 'no-cas-session' };
     }
+
+    if (preferBrowser) {
+      return tryBrowserSsoFallback();
+    }
+
+    let httpResult = null;
+    if (!casExchanged) {
+      casExchanged = true;
+      httpResult = await exchangeCasTicket(jar, entryUrl, {
+        fetchImpl: activeFetch,
+        clearTargetHostCookies: true,
+        includeBody: true
+      });
+      if (httpResult.ok) {
+        if (typeof afterCasExchange === 'function') {
+          try {
+            await afterCasExchange({
+              jar,
+              requestJson,
+              requestHtml,
+              requestBinary,
+              state: workingState,
+              updateState,
+              exchange: httpResult,
+              viaBrowser: false
+            });
+            return { attempted: true, ...httpResult, viaBrowser: false };
+          } catch (error) {
+            if (
+              error instanceof CliError
+              && error.code === 'LOGIN_REQUIRED'
+              && !browserSsoAttempted
+              && activeBrowserSso
+              && service
+            ) {
+              const fallback = await tryBrowserSsoFallback();
+              if (fallback.ok) return fallback;
+            }
+            throw error;
+          }
+        }
+        return { attempted: true, ...httpResult, viaBrowser: false };
+      }
+    }
+
+    if (!browserSsoAttempted && activeBrowserSso && service) {
+      const fallback = await tryBrowserSsoFallback();
+      if (fallback.ok) return fallback;
+      if (httpResult) {
+        return { attempted: true, ...httpResult, browserSsoReason: fallback.reason };
+      }
+      return fallback;
+    }
+
+    if (httpResult) {
+      return { attempted: true, ...httpResult };
+    }
+    return { attempted: false, ok: false, reason: 'already-exchanged' };
   }
 
   try {
+    if (!hasHostSession(jar.cookies, host, { exactHost: exactHostCookie })) {
+      if (hasCasSession(jar.cookies)) {
+        const exchange = await tryCasExchange();
+        if (!exchange.ok) {
+          throw new CliError('LOGIN_REQUIRED', `Failed to establish ${host} session via unified authentication.`, {
+            hint: loginHint,
+            details: { reason: exchange.reason }
+          });
+        }
+      } else {
+        throw new CliError('LOGIN_REQUIRED', `No saved JNU session was found for ${host}.`, {
+          hint: loginHint
+        });
+      }
+    }
+
     return await fn({
       jar,
       requestJson,

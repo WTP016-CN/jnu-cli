@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
-import { exchangeCasTicket, hasCasSession, hasHostSession } from './cas.js';
+import { silentBrowserSso } from './browser-sso.js';
+import { exchangeCasTicket, hasCasSession, hasHostSession, isJnuHost, isLoginPageHtml } from './cas.js';
 import { CookieJar, readSetCookies } from './cookies.js';
 import { CliError, loginRequired, upstreamChanged } from './errors.js';
 import { notCaptured } from './not-captured.js';
@@ -19,25 +20,122 @@ const DEFAULT_TIMEOUT_MS = 20000;
  * using cookies captured by `jnu-cli auth login`. No browser is launched here.
  */
 export class JwxtClient {
-  constructor({ state, fetchImpl, persist = true } = {}) {
+  constructor({ state, fetchImpl, persist = true, browserSsoImpl } = {}) {
     this.state = state ?? null;
     this.jar = new CookieJar(state?.cookies ?? []);
     this.fetchImpl = fetchImpl ?? globalThis.fetch;
     this.persistEnabled = persist;
+    this.browserSsoImpl = browserSsoImpl !== undefined
+      ? browserSsoImpl
+      : (fetchImpl === undefined && process.env.JNU_BACKEND !== 'mock' ? silentBrowserSso : null);
     this.requests = 0;
+    this._casExchanged = false;
+    this._browserSsoAttempted = false;
+    this._activeApps = null;
+    this._triedCasUrls = new Set();
   }
 
   hasSession() {
     return this.jar.cookies.some((cookie) => /jnu\.edu\.cn$/i.test(cookie.domain.replace(/^\./, '')));
   }
 
-  hasHostCookies(target) {
+  hasHostCookies(target, { exactHost = true } = {}) {
     const host = String(target).includes('://') ? new URL(target).hostname : String(target);
-    return hasHostSession(this.jar.cookies, host);
+    return hasHostSession(this.jar.cookies, host, { exactHost });
   }
 
   hasJwxtSession() {
-    return this.hasHostCookies('jw.jnu.edu.cn');
+    return this.hasHostCookies('jw.jnu.edu.cn', { exactHost: true });
+  }
+
+  async ensureCasSession({
+    redirectUrl = null,
+    apps = null,
+    entryUrls = null,
+    preferBrowser = false,
+    preserveHostCookies = false,
+    allowAdditionalHttp = false
+  } = {}) {
+    if (!hasCasSession(this.jar.cookies)) {
+      return { attempted: false, ok: false, reason: 'no-cas-session' };
+    }
+
+    let lastHttpFailure = null;
+    let attempted = false;
+
+    if (!preferBrowser && (!this._casExchanged || allowAdditionalHttp)) {
+      const candidates = buildJwxtCasCandidates({
+        redirectUrl,
+        apps: apps ?? this._activeApps,
+        entryUrls
+      }).filter((candidate) => !this._triedCasUrls.has(candidate));
+
+      if (candidates.length > 0) {
+        this._casExchanged = true;
+        for (const candidate of candidates) {
+          this._triedCasUrls.add(candidate);
+          attempted = true;
+          const snapshot = preserveHostCookies && typeof this.jar.snapshot === 'function'
+            ? this.jar.snapshot()
+            : null;
+          const result = await exchangeCasTicket(this.jar, candidate, {
+            fetchImpl: this.fetchImpl,
+            clearTargetHostCookies: !preserveHostCookies,
+            targetHost: 'jw.jnu.edu.cn'
+          });
+          if (result.ok) {
+            return { attempted: true, ...result, viaBrowser: false };
+          }
+          if (snapshot && typeof this.jar.restore === 'function') {
+            this.jar.restore(snapshot);
+          }
+          lastHttpFailure = result;
+          if (result.reason === 'cas-login-required' || result.reason === 'disallowed-redirect-host') {
+            break;
+          }
+        }
+      }
+    }
+
+    if (!this._browserSsoAttempted && typeof this.browserSsoImpl === 'function' && hasCasSession(this.jar.cookies)) {
+      this._browserSsoAttempted = true;
+      attempted = true;
+      const sso = await this.browserSsoImpl({
+        service: 'jwxt',
+        state: { ...(this.state ?? {}), cookies: this.jar.toJSON() },
+        persist: false
+      });
+      if (sso?.ok && Array.isArray(sso.cookies)) {
+        this.jar.cookies = sso.cookies
+          .filter((cookie) => cookie && typeof cookie.name === 'string' && typeof cookie.domain === 'string')
+          .map((cookie) => ({ path: '/', expires: -1, ...cookie }));
+        this.jar.dirty = true;
+        if (sso.state && typeof sso.state === 'object') {
+          this.state = { ...(this.state ?? {}), ...sso.state, cookies: this.jar.toJSON() };
+        }
+        return {
+          attempted: true,
+          ok: true,
+          viaBrowser: true,
+          host: 'jw.jnu.edu.cn'
+        };
+      }
+      return {
+        attempted: true,
+        ok: false,
+        viaBrowser: true,
+        reason: sso?.reason ?? lastHttpFailure?.reason ?? 'browser-sso-failed'
+      };
+    }
+
+    if (lastHttpFailure) {
+      return { attempted: true, ...lastHttpFailure, viaBrowser: false };
+    }
+    return {
+      attempted,
+      ok: false,
+      reason: this._casExchanged ? 'already-exchanged' : 'cas-exchange-unavailable'
+    };
   }
 
   async loginStatus() {
@@ -50,36 +148,45 @@ export class JwxtClient {
     return loginResult(await parseStatusResponse(response, JWXT_STATUS_PATH));
   }
 
-  async get(path, { query, menuId, referer, allowAnyCode, skipCaptureGuard } = {}) {
+  async get(path, { query, menuId, referer, allowAnyCode, skipCaptureGuard, skipAuthCheck, _inEnsureRole, _retriedCas } = {}) {
     const json = await this.request('GET', path, {
       query,
       menuId,
       referer,
       allowAnyCode,
-      skipCaptureGuard
+      skipCaptureGuard,
+      skipAuthCheck,
+      _inEnsureRole,
+      _retriedCas
     });
     return unwrapData(json);
   }
 
-  async post(path, body, { query, menuId, referer, allowAnyCode, skipCaptureGuard } = {}) {
+  async post(path, body, { query, menuId, referer, allowAnyCode, skipCaptureGuard, skipAuthCheck, _inEnsureRole, _retriedCas } = {}) {
     const json = await this.request('POST', path, {
       query,
       body,
       menuId,
       referer,
       allowAnyCode,
-      skipCaptureGuard
+      skipCaptureGuard,
+      skipAuthCheck,
+      _inEnsureRole,
+      _retriedCas
     });
     return unwrapData(json);
   }
 
-  async postForm(path, form, { query, menuId, referer, skipCaptureGuard } = {}) {
+  async postForm(path, form, { query, menuId, referer, skipCaptureGuard, skipAuthCheck, _inEnsureRole, _retriedCas } = {}) {
     const json = await this.request('POST', path, {
       query,
       form,
       menuId,
       referer,
-      skipCaptureGuard
+      skipCaptureGuard,
+      skipAuthCheck,
+      _inEnsureRole,
+      _retriedCas
     });
     return unwrapData(json);
   }
@@ -138,14 +245,41 @@ export class JwxtClient {
     return { url, response };
   }
 
+  async _tryReactiveCasRetry(method, path, options, { redirectUrl = null } = {}) {
+    if (options._retriedCas || process.env.JNU_BACKEND === 'mock' || !hasCasSession(this.jar.cookies)) {
+      return { retried: false, exchange: null };
+    }
+    const exchange = await this.ensureCasSession({
+      redirectUrl,
+      apps: this._activeApps
+    });
+    if (!exchange.ok) {
+      return { retried: false, exchange };
+    }
+    if (!options._inEnsureRole && Array.isArray(this._activeApps) && this._activeApps.length > 0) {
+      await ensureJwxtRole(this, this._activeApps, { _retriedCas: true });
+    }
+    const json = await this.request(method, path, { ...options, _retriedCas: true });
+    return { retried: true, json };
+  }
+
   async request(method, path, options = {}) {
     const { url, response } = await this.send(method, path, options);
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location') ?? '';
-      throw loginRequired('JWXT redirected to unified authentication.', { status: response.status, location: redactLocation(location) });
+      const redirectUrl = resolveJnuRedirect(location, url);
+      const retry = await this._tryReactiveCasRetry(method, path, options, { redirectUrl });
+      if (retry.retried) return retry.json;
+      throw loginRequired('JWXT redirected to unified authentication.', {
+        status: response.status,
+        location: redactLocation(location),
+        ...(retry.exchange?.attempted ? { reason: retry.exchange.reason } : {})
+      });
     }
     if (response.status === 401) {
-      throw loginRequired('JWXT rejected the saved session (HTTP 401).');
+      const retry = await this._tryReactiveCasRetry(method, path, options);
+      if (retry.retried) return retry.json;
+      throw loginRequired('JWXT rejected the saved session (HTTP 401).', retry.exchange?.attempted ? { reason: retry.exchange.reason } : undefined);
     }
     if (response.status === 403) {
       throw new CliError('PERMISSION_DENIED', `JWXT returned HTTP 403 for ${url.pathname}.`, {
@@ -163,8 +297,10 @@ export class JwxtClient {
     try {
       json = JSON.parse(text);
     } catch {
-      if (/icas\.jnu\.edu\.cn|auth4\.jnu\.edu\.cn|统一身份认证/i.test(text)) {
-        throw loginRequired('JWXT returned the unified-auth login page.');
+      if (isAuthHtmlResponse(text)) {
+        const retry = await this._tryReactiveCasRetry(method, path, options);
+        if (retry.retried) return retry.json;
+        throw loginRequired('JWXT returned the unified-auth login page.', retry.exchange?.attempted ? { reason: retry.exchange.reason } : undefined);
       }
       throw upstreamChanged(`JWXT returned non-JSON content for ${url.pathname} (HTTP ${response.status}).`, {
         status: response.status,
@@ -188,7 +324,9 @@ export class JwxtClient {
     ) {
       const message = String(json.message ?? json.msg ?? '');
       if (Number(json.code) === 401 || /未登录|登录超时|重新登录|token/i.test(message)) {
-        throw loginRequired(`JWXT reported: ${message || `code ${json.code}`}`);
+        const retry = await this._tryReactiveCasRetry(method, path, options);
+        if (retry.retried) return retry.json;
+        throw loginRequired(`JWXT reported: ${message || `code ${json.code}`}`, retry.exchange?.attempted ? { reason: retry.exchange.reason } : undefined);
       }
       throw new CliError('UPSTREAM_ERROR', `JWXT returned code ${json.code} for ${url.pathname}: ${message || 'no message'}`, {
         hint: 'Verify the arguments (term format is YYYY-N, e.g. 2025-1 = 2025-2026 first semester). Retry at most once.',
@@ -217,16 +355,21 @@ export function requireCapturedEndpoints() {
   throw notCaptured('jw.jnu.edu.cn academic services');
 }
 
-export async function createClient() {
-  if (process.env.JNU_BACKEND === 'mock') {
+export async function createClient(options = {}) {
+  if (process.env.JNU_BACKEND === 'mock' && !options.fetchImpl) {
     return new JwxtClient({
       state: mockState(),
       fetchImpl: createMockFetch(),
       persist: false
     });
   }
-  const state = await loadState();
-  return new JwxtClient({ state });
+  const state = options.state !== undefined ? options.state : await loadState();
+  return new JwxtClient({
+    state,
+    fetchImpl: options.fetchImpl,
+    persist: options.persist ?? (options.state === undefined),
+    browserSsoImpl: options.browserSsoImpl
+  });
 }
 
 export const STUDENT_ROLE_ID = '20200716150916600';
@@ -237,12 +380,21 @@ const JWXT_APPS = ['cjcx', 'wdkb'];
  * the app session. Replaying this captured call keeps HTTP queries equivalent
  * to opening the same app in the browser; it never changes account data.
  */
-export async function ensureJwxtRole(client, apps = JWXT_APPS) {
+export async function ensureJwxtRole(client, apps = JWXT_APPS, { _retriedCas = false } = {}) {
+  if (Array.isArray(apps) && apps.length > 0) {
+    client._activeApps = [...apps];
+  }
   for (const app of apps) {
     await client.postForm(
       `/jwapp/sys/funauthapp/api/changeAppRole/${app}/${STUDENT_ROLE_ID}.do`,
       { selectedRoleId: STUDENT_ROLE_ID },
-      { referer: `${JWXT_ORIGIN}/jwapp/sys/${app}/*default/index.do`, skipCaptureGuard: true, skipAuthCheck: true }
+      {
+        referer: `${JWXT_ORIGIN}/jwapp/sys/${app}/*default/index.do`,
+        skipCaptureGuard: true,
+        skipAuthCheck: true,
+        _inEnsureRole: true,
+        _retriedCas
+      }
     );
   }
 }
@@ -250,14 +402,21 @@ export async function ensureJwxtRole(client, apps = JWXT_APPS) {
 /**
  * Run `fn(client)` and persist refreshed cookies afterwards, even on failure.
  */
-export async function withClient(fn, { apps } = {}) {
-  const client = await createClient();
+export async function withClient(fn, { apps, skipBootstrap = false, state, fetchImpl, browserSsoImpl, persist } = {}) {
+  const client = await createClient({ state, fetchImpl, browserSsoImpl, persist });
+  const effectiveApps = apps ?? JWXT_APPS;
+  client._activeApps = [...effectiveApps];
   try {
-    if (process.env.JNU_BACKEND !== 'mock' && client.hasSession()) {
+    if (process.env.JNU_BACKEND !== 'mock' && !skipBootstrap && client.hasSession()) {
       if (!client.hasJwxtSession() && hasCasSession(client.jar.cookies)) {
-        await exchangeCasTicket(client.jar, JWXT_LOGIN_URL, { fetchImpl: client.fetchImpl });
+        const exchange = await client.ensureCasSession({ apps: effectiveApps });
+        if (!exchange.ok) {
+          throw loginRequired('Failed to establish JWXT session via unified authentication.', {
+            reason: exchange.reason
+          });
+        }
       }
-      await ensureJwxtRole(client, apps);
+      await ensureJwxtRole(client, effectiveApps);
     }
     return await fn(client);
   } finally {
@@ -270,7 +429,17 @@ export async function resolveStudentId(client) {
   if (!client.hasSession()) {
     throw loginRequired('No saved JNU session was found.');
   }
-  const status = await client.loginStatus();
+  let status = await client.loginStatus();
+  if (!status?.loggedIn && process.env.JNU_BACKEND !== 'mock' && hasCasSession(client.jar.cookies)) {
+    const exchange = await client.ensureCasSession({
+      entryUrls: [JWXT_LOGIN_URL],
+      preserveHostCookies: client.hasJwxtSession() && client._casExchanged,
+      allowAdditionalHttp: true
+    });
+    if (exchange?.ok) {
+      status = await client.loginStatus();
+    }
+  }
   if (!status?.loggedIn) {
     throw loginRequired('JWXT session is not active.');
   }
@@ -297,6 +466,61 @@ export function buildUrl(path, query = {}) {
 
 function redactLocation(location) {
   return location.replace(/([?&](?:ticket|token|code)=)[^&]+/gi, '$1<redacted>');
+}
+
+function resolveJnuRedirect(location, baseUrl) {
+  if (!location || String(location).trim() === '') return null;
+  try {
+    const next = new URL(location, baseUrl);
+    if (!['http:', 'https:'].includes(next.protocol)) return null;
+    if (!isJnuHost(next.hostname)) return null;
+    return next.href;
+  } catch {
+    return null;
+  }
+}
+
+function isAuthHtmlResponse(text) {
+  return /icas\.jnu\.edu\.cn|auth\d*\.jnu\.edu\.cn|统一身份认证/i.test(text)
+    || (typeof isLoginPageHtml === 'function' && isLoginPageHtml(text));
+}
+
+function buildJwxtCasCandidates({ redirectUrl = null, apps = null, entryUrls = null } = {}) {
+  const candidates = [];
+  const add = (candidate) => {
+    if (!candidate) return;
+    try {
+      const parsed = new URL(candidate);
+      if (!['http:', 'https:'].includes(parsed.protocol)) return;
+      if (!isJnuHost(parsed.hostname)) return;
+      if (!candidates.includes(parsed.href)) {
+        candidates.push(parsed.href);
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  };
+
+  if (Array.isArray(entryUrls) && entryUrls.length > 0) {
+    for (const url of entryUrls) add(url);
+    return candidates;
+  }
+
+  if (redirectUrl) {
+    add(redirectUrl);
+  }
+
+  const effectiveApps = Array.isArray(apps) ? apps : [];
+  const firstApp = effectiveApps.find((app) => typeof app === 'string' && app.trim());
+  if (firstApp) {
+    add(`${JWXT_ORIGIN}/jwapp/sys/${firstApp.trim()}/*default/index.do`);
+    add(JWXT_LOGIN_URL);
+  } else {
+    add(JWXT_LOGIN_URL);
+    add(`${JWXT_ORIGIN}/jwapp/sys/wdkb/*default/index.do`);
+  }
+
+  return candidates;
 }
 
 function unwrapData(json) {

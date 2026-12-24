@@ -16,6 +16,7 @@ import * as evaluation from './modules/eval.js';
 import * as exam from './modules/exam.js';
 import * as fee from './modules/fee.js';
 import * as grade from './modules/grade.js';
+import * as info from './modules/info.js';
 import * as jwxk from './modules/jwxk.js';
 import * as library from './modules/library.js';
 import * as mynet from './modules/mynet.js';
@@ -119,7 +120,7 @@ const COMMANDS = {
   'grade credits': {
     summary: 'Return credit completion overview and score distribution.',
     options: { json: { type: 'boolean' } },
-    run: () => withClient((client) => grade.creditSummary(client))
+    run: () => withClient((client) => grade.creditSummary(client), { apps: [], skipBootstrap: true })
   },
   'exam weeks': {
     summary: 'List exam weeks configured for a term.',
@@ -272,6 +273,69 @@ const COMMANDS = {
     },
     run: ({ options }) => ehall.listEhallServices(options)
   },
+  'info home': {
+    summary: 'Show JNU unified portal home overview (frequent & recent apps, role tag, stats, banners) from info.jnu.edu.cn.',
+    options: {
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => info.getInfoHome(options)
+  },
+  'info categories': {
+    summary: 'List JNU unified portal service types, topics, and unit directory from info.jnu.edu.cn.',
+    options: {
+      section: { type: 'string', choices: ['types', 'topics', 'units'] },
+      search: { type: 'string' },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => info.listInfoCategories(options)
+  },
+  'info apps': {
+    summary: 'Search or browse JNU unified portal service & system catalog on info.jnu.edu.cn.',
+    options: {
+      keyword: { type: 'string' },
+      type: { type: 'string' },
+      topic: { type: 'string' },
+      dep: { type: 'string' },
+      page: { type: 'integer', min: 1, max: 1000 },
+      limit: { type: 'integer', min: 1, max: 200 },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => info.listInfoApps(options)
+  },
+  'info detail': {
+    summary: 'View service metadata, target URL, and guide items for a portal app by --id on info.jnu.edu.cn.',
+    options: {
+      id: { type: 'string' },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => info.getInfoDetail(options)
+  },
+  'info nav': {
+    summary: 'List top or personal navigation links from JNU unified portal (info.jnu.edu.cn).',
+    options: {
+      type: { type: 'string', choices: ['top', 'personal'] },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => info.listInfoNav(options)
+  },
+  'info news': {
+    summary: 'List campus notices, news, academic events, or weekly meetings from info.jnu.edu.cn.',
+    options: {
+      category: {
+        type: 'string',
+        choices: ['schoolNotice', 'schoolNews', 'academic', 'weeklyMeeting', 'officialDocument']
+      },
+      limit: { type: 'integer', min: 1, max: 100 },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => info.listInfoNews(options)
+  },
   'completion summary': {
     summary: 'Show graduation credit completion rate and per-category credit breakdown.',
     options: {
@@ -291,7 +355,7 @@ const COMMANDS = {
       raw: { type: 'boolean' },
       json: { type: 'boolean' }
     },
-    run: ({ options }) => withClient((client) => completion.completionCourses(client, options), { apps: [] })
+    run: ({ options }) => withClient((client) => completion.completionCourses(client, options), { apps: [], skipBootstrap: true })
   },
   'program view': {
     summary: 'View personal training program (个人培养方案) basic info, credit requirements, and course tables.',

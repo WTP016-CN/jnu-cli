@@ -7,15 +7,25 @@ export const EHALL_URL = 'https://ehall.jnu.edu.cn';
 export const EHALL_WORKFLOW_URL = `${EHALL_URL}/taskcenter/workflow/index`;
 export const EHALL_APPS_PATH = '/taskcenter/api/me/apps';
 
-const LOGIN_HINT = 'Run `jnu-cli auth refresh --service ehall` or `jnu-cli auth login --service ehall` (or `jnu-cli auth login`) to sign in first.';
+const LOGIN_HINT =
+  'Run `jnu-cli auth refresh` or `jnu-cli auth login` first (if ehall.jnu.edu.cn still requires interactive login, run `jnu-cli auth login --service ehall`).';
+
+function isEhallAuthExpiredJson(payload) {
+  if (!payload || typeof payload !== 'object') return false;
+  if (payload.success === false || (payload.errno !== undefined && payload.errno !== 0)) {
+    const msg = String(payload.error ?? payload.msg ?? payload.message ?? '');
+    return payload.errno === 401 || /登录|认证|login|unauth|expired/i.test(msg);
+  }
+  return false;
+}
 
 function checkEhallEnvelope(payload, endpoint) {
   if (!payload || typeof payload !== 'object') {
     throw upstreamChanged(`Unexpected response from ${endpoint}.`);
   }
   if (payload.success === false || (payload.errno !== undefined && payload.errno !== 0)) {
-    const msg = String(payload.error ?? payload.msg ?? '');
-    if (payload.errno === 401 || /登录|认证|login|unauth|expired/i.test(msg)) {
+    const msg = String(payload.error ?? payload.msg ?? payload.message ?? '');
+    if (isEhallAuthExpiredJson(payload)) {
       throw new CliError('LOGIN_REQUIRED', msg || 'ehall.jnu.edu.cn login required.', {
         hint: LOGIN_HINT
       });
@@ -36,6 +46,7 @@ export async function listEhallServices({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist
 } = {}) {
   let payload;
@@ -45,13 +56,16 @@ export async function listEhallServices({
   } else {
     payload = await withServiceSession(
       {
+        service: 'ehall',
         host: 'ehall.jnu.edu.cn',
         entryUrl: EHALL_WORKFLOW_URL,
         paceKey: 'ehall',
         loginHint: LOGIN_HINT,
         emptyBodyMeansAuthExpired: true,
+        isAuthExpiredJson: isEhallAuthExpiredJson,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       async ({ requestJson }) => {

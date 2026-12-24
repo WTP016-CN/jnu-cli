@@ -13,7 +13,23 @@ export const WEBVPN_USER_INFO_PATH = '/user/info';
 export const WEBVPN_CONFIG_PATH = '/config';
 export const WEBVPN_PORTAL_GROUPS_PATH = '/user/portal_groups';
 
-const LOGIN_HINT = 'Run `jnu-cli auth refresh --service webvpn` or `jnu-cli auth login --service webvpn` (or `jnu-cli auth login`) to sign in first.';
+const LOGIN_HINT =
+  'Run `jnu-cli auth refresh` or `jnu-cli auth login` first (if webvpn.jnu.edu.cn still requires interactive login, run `jnu-cli auth login --service webvpn`).';
+
+function isWebvpnAuthExpiredJson(payload, { pathname } = {}) {
+  if (!payload || typeof payload !== 'object') return false;
+  if (payload.success === false || payload.error) {
+    const msg = String(payload.message ?? payload.error ?? payload.msg ?? '');
+    if (payload.code === 401 || /登录|认证|login|unauth|expired/i.test(msg)) {
+      return true;
+    }
+  }
+  if (pathname === WEBVPN_USER_INFO_PATH) {
+    const username = payload.username === undefined || payload.username === null ? '' : String(payload.username).trim();
+    if (!username) return true;
+  }
+  return false;
+}
 
 function checkWebvpnPayload(payload, endpoint, { requireUsername = false, requireGroups = false } = {}) {
   if (!payload || typeof payload !== 'object') {
@@ -43,7 +59,7 @@ function checkWebvpnPayload(payload, endpoint, { requireUsername = false, requir
   }
 }
 
-export async function getWebvpnStatus({ raw = false, state, fetchImpl, persist } = {}) {
+export async function getWebvpnStatus({ raw = false, state, fetchImpl, browserSsoImpl, persist } = {}) {
   let userInfoPayload;
   let configPayload = null;
 
@@ -54,13 +70,16 @@ export async function getWebvpnStatus({ raw = false, state, fetchImpl, persist }
   } else {
     ({ userInfoPayload, configPayload } = await withServiceSession(
       {
+        service: 'webvpn',
         host: 'webvpn.jnu.edu.cn',
         entryUrl: WEBVPN_ENTRY_URL,
         paceKey: 'webvpn',
         loginHint: LOGIN_HINT,
         emptyBodyMeansAuthExpired: true,
+        isAuthExpiredJson: isWebvpnAuthExpiredJson,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       async ({ requestJson }) => {
@@ -104,6 +123,7 @@ export async function listWebvpnResources({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist
 } = {}) {
   let payload;
@@ -113,13 +133,16 @@ export async function listWebvpnResources({
   } else {
     payload = await withServiceSession(
       {
+        service: 'webvpn',
         host: 'webvpn.jnu.edu.cn',
         entryUrl: WEBVPN_ENTRY_URL,
         paceKey: 'webvpn',
         loginHint: LOGIN_HINT,
         emptyBodyMeansAuthExpired: true,
+        isAuthExpiredJson: isWebvpnAuthExpiredJson,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       async ({ requestJson }) => {

@@ -4,7 +4,7 @@
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-面向**暨南大学校园服务（统一身份认证 `icas.jnu.edu.cn`、本科教务 `jw.jnu.edu.cn`、选课 `jwxk.jnu.edu.cn`、网上服务大厅 `ehall.jnu.edu.cn`、校内通知 `www.jnu.edu.cn`、假期值班表 `webapi4.jnu.edu.cn/jqzb/`、学生缴费 `cw.jnu.edu.cn`、校园网 `mynet.jnu.edu.cn`、校外访问系统 `webvpn.jnu.edu.cn`、图书馆四海搜索 `lib.jnu.edu.cn` 与实验室安全 `silab.jnu.edu.cn`）**的 Agent-Friendly 命令行工具与 AI Skill。真实接口采用“先抓包、后适配”，未录制接口会失败关闭并返回 `UPSTREAM_NOT_CAPTURED`，不会猜测接口。
+面向**暨南大学校园服务（统一身份认证 `icas.jnu.edu.cn`、本科教务 `jw.jnu.edu.cn`、选课 `jwxk.jnu.edu.cn`、网上服务大厅 `ehall.jnu.edu.cn`、融合门户 `info.jnu.edu.cn`、校内通知 `www.jnu.edu.cn`、假期值班表 `webapi4.jnu.edu.cn/jqzb/`、学生缴费 `cw.jnu.edu.cn`、校园网 `mynet.jnu.edu.cn`、校外访问系统 `webvpn.jnu.edu.cn`、图书馆四海搜索 `lib.jnu.edu.cn` 与实验室安全 `silab.jnu.edu.cn`）**的 Agent-Friendly 命令行工具与 AI Skill。真实接口采用“先抓包、后适配”，未录制接口会失败关闭并返回 `UPSTREAM_NOT_CAPTURED`，不会猜测接口。
 
 把常用教务查询封装成稳定命令和结构化 JSON 输出，供人类终端或 Codex、Claude Code、Cursor 等 AI Agent 直接调用。**不收集账号密码**，通过本机浏览器完成统一身份认证后复用会话。
 
@@ -16,7 +16,7 @@
 
 ## 核心特性
 
-- **直连目标站点触发统一认证，日常查询走轻量 HTTP**：`auth login` 默认打开统一身份认证 `icas.jnu.edu.cn`；访问各业务子系统（如 `auth login --service <name>`、`silab login`、`dev capture --service <name>`）均**直接打开目标站点 URL**，由目标站点自行跳转至 `icas.jnu.edu.cn`（不手动拼接 `?service=` 跳转链接），会话 Cookie 保存在 `~/.jnu-cli/`（权限 `0600`）。已适配模块使用 Node.js 原生 `fetch` 查询，未录制接口返回 `UPSTREAM_NOT_CAPTURED`。
+- **一次统一认证登录、全子系统自动 SSO，日常查询走轻量 HTTP**：`jnu-cli auth login` 默认打开统一身份认证 `icas.jnu.edu.cn`，登录后将 `CASTGC` 等会话 Cookie 保存在 `~/.jnu-cli/session.json`（权限 `0600`）。此后调用教务 `jwxt`、选课 `jwxk`、服务大厅 `ehall`、融合门户 `info`、校内通知 `notice`、假期值班 `duty`、缴费 `fee`、校园网 `mynet`、校外访问 `webvpn` 等已适配模块时，会优先通过**纯 HTTP** 直连目标站点自动完成 CAS 换票；仅对依赖前端 JS 跳转或前端令牌引导的 SPA 子系统，会在 `CASTGC` 有效时自动触发一次静默无头 SSO 回退（若 `icas.jnu.edu.cn` 要求登录则立即失败关闭，绝不绕过认证或验证码），并把换得的业务 Cookie/令牌缓存到 `session.json` 供后续纯 HTTP 复用。`--service <name>` 与 `silab login` 作为可选直达入口保留，并与 `session.json` 共享统一认证会话；未录制接口返回 `UPSTREAM_NOT_CAPTURED`。
 - **Agent 原生设计**：所有命令统一输出 `{ ok, command, data | error }`，错误码与退出码一一对应（`LOGIN_REQUIRED`、`UPSTREAM_CHANGED`、`NETWORK_ERROR` 等），无需解析自然语言报错。
 - **配套 Agent Skill**：内置 [`skills/jnu-cli-skill/SKILL.md`](skills/jnu-cli-skill/SKILL.md)，定义命令路由、登录续期流程与隐私边界。
 - **内置接口录制器**：`jnu-cli dev capture` 可在真实浏览器里录制 JSON XHR/fetch 响应；`dev import-har` 可转换浏览器导出的 HAR，方便安全扩展新模块。
@@ -51,7 +51,7 @@ jnu-cli auth login
 jnu-cli auth status
 ```
 
-`auth login` 默认打开统一身份认证入口 `https://icas.jnu.edu.cn/cas/login`；如指定 `--service jwxt|silab|jwxk|ehall|fee|mynet|webvpn|notice|duty`，则直接打开对应目标站点 URL，让网页自动跳转至 `icas.jnu.edu.cn` 完成登录（不手动拼接 `?service=` 跳转）。请自行完成扫码或账号登录，CLI 自动保存 `.jnu.edu.cn` 与统一认证会话 Cookie。
+`auth login` 默认打开统一身份认证入口 `https://icas.jnu.edu.cn/cas/login`；完成一次扫码或账号登录后，CLI 自动保存 `icas.jnu.edu.cn` 统一认证会话到 `~/.jnu-cli/session.json`，后续访问各校园业务模块（`jwxt`、`jwxk`、`ehall`、`info`、`fee`、`mynet`、`webvpn`、`notice`、`duty`、`silab`）会自动换票复用，无需重复登录。如需直接进入单个子系统或作为回退，也可选传 `--service jwxt|silab|jwxk|ehall|info|fee|mynet|webvpn|notice|duty`（CLI 直接打开对应目标站点 URL，让网页自行跳转至 `icas.jnu.edu.cn`，不手动拼接 `?service=`）。
 
 ---
 
@@ -94,10 +94,17 @@ jnu-cli auth status
 | 学籍信息 | `jnu-cli profile view` | 已按抓包适配（待真实验证）：查看脱敏后的个人学籍基本信息 |
 | 网上评教 | `jnu-cli eval status [--term YYYY-N]` | 已按抓包适配（待真实验证）：查询网上评教批次完成情况与公告 |
 | | `jnu-cli eval list [--term YYYY-N]` | 已按抓包适配（待真实验证）：查询待评教学问卷列表 |
-| 教务选课 | `jnu-cli jwxk rounds` | 需抓包：查询 `jwxk.jnu.edu.cn` 选课轮次（只读，严禁抢课/高频刷课，真实模式失败关闭） |
-| | `jnu-cli jwxk selected [--round-id ID]` | 需抓包：查询 `jwxk.jnu.edu.cn` 已选课程清单（只读，真实模式失败关闭） |
-| | `jnu-cli jwxk courses [--round-id ID] [--search 关键词] [--category 类别] [--campus 校区]` | 需抓包：查询 `jwxk.jnu.edu.cn` 可选课程清单（只读，真实模式失败关闭） |
+| 教务选课 | `jnu-cli jwxk rounds` | 已按抓包适配（待真实验证）：查询 `jwxk.jnu.edu.cn` 选课轮次、可用选课页签与可选状态（严格只读，严禁抢课/高频刷课，已脱敏 PII） |
+| | `jnu-cli jwxk selected [--round-id ID]` | 已按抓包适配（待真实验证）：查询 `jwxk.jnu.edu.cn` 已选/志愿课程清单与学分汇总（自动区分预选/正选，严格只读） |
+| | `jnu-cli jwxk courses [--round-id ID] [--type TJKC\|FANKC\|XGXK\|QXKC] [--search 关键词] [--category 类别] [--campus 校区] [--page 1] [--limit 30]` | 已按抓包适配（待真实验证）：查询 `jwxk.jnu.edu.cn` 可选课程清单（支持推荐/方案内/通选/全校页签与中文别名，严格只读，内置 500ms 请求节流） |
+| | `jnu-cli jwxk detail --class-id 教学班ID [--round-id ID]` | 已按抓包适配（待真实验证）：查询 `jwxk.jnu.edu.cn` 指定教学班的上课/考试时段、面向班级与选课限制详情（严格只读） |
 | 服务大厅 | `jnu-cli ehall services [--category 分类] [--search 关键词] [--limit 50]` | 已按抓包适配（待真实验证）：查询网上服务大厅 `ehall.jnu.edu.cn` 学生界面展示的可办事项目清单（支持按分类/标签、关键词与条数筛选） |
+| 融合门户 | `jnu-cli info home` | 已按抓包适配（待真实验证）：查询融合门户（统一门户 `info.jnu.edu.cn`）首页概览（常用/最近应用、非 PII 角色标识、访问统计与横幅，已脱敏 PII） |
+| | `jnu-cli info categories [--section types\|topics\|units] [--search 关键词]` | 已按抓包适配（待真实验证）：查询融合门户服务目录分类体系（服务类型、服务主题与子分类、服务单位分组） |
+| | `jnu-cli info apps [--keyword 关键词] [--type 类型] [--topic 主题] [--dep 单位] [--page 1] [--limit 10]` | 已按抓包适配（待真实验证）：检索或浏览融合门户业务系统与服务目录清单（支持按服务类型、主题、单位分页筛选） |
+| | `jnu-cli info detail --id 应用代码` | 已按抓包适配（待真实验证）：查看融合门户指定应用的详情元数据、直达链接与办事指南（已脱敏维护人/联系方式等 PII） |
+| | `jnu-cli info nav [--type top\|personal]` | 已按抓包适配（待真实验证）：查询融合门户顶部导航（`top`）或个人导航（`personal`）链接 |
+| | `jnu-cli info news [--category schoolNotice\|schoolNews\|academic\|weeklyMeeting\|officialDocument] [--limit N]` | 已按抓包适配（待真实验证）：查询融合门户校内通知、学校新闻、学术动态、每周会议与公文资讯 |
 | 图书检索 | `jnu-cli library search --query 关键词 [--field any\|title\|keyword\|author\|journal\|publisher\|callno\|doi\|...] [--lang zh\|en] [--campus 校区] [--page 1] [--limit 20]` | 已按抓包适配（待真实验证）：免登录调用暨南大学图书馆「四海搜索」（`lib.jnu.edu.cn`）检索馆藏纸本图书、期刊论文与学位论文 |
 | | `jnu-cli library holdings --doc 书目号 [--lang zh\|en] [--campus 校区] [--available]` | 需抓包：查询 `libjz.jnu.edu.cn/opac/search` 指定书目的单册借阅状态与架位（真实模式失败关闭） |
 | 缴费系统 | `jnu-cli fee unpaid [--include-paid] [--page 1] [--limit 20]` | 已按抓包适配（待真实验证）：查询学生缴费系统 `cw.jnu.edu.cn/fee/PayList.html` 待缴账单（加 `--include-paid` 包含已缴项目，已脱敏 PII） |
@@ -107,8 +114,8 @@ jnu-cli auth status
 | | `jnu-cli mynet pay [--months N] [--quote] [--qr-out file.svg]` | 已按抓包适配（待真实验证）：预览续费计费（`--quote`）或提交续费订单并生成 `pay.jnu.edu.cn` 统一缴费链接与终端/SVG 二维码（内置防高频冷却锁，支持 `1..48` 个月） |
 | 校外访问 | `jnu-cli webvpn status` | 已按抓包适配（待真实验证）：查询校外访问系统（电子资源远程访问系统 `webvpn.jnu.edu.cn`）登录状态与功能配置（已脱敏 PII） |
 | | `jnu-cli webvpn resources [--group 分组] [--search 关键词] [--limit 50]` | 已按抓包适配（待真实验证）：列出 `webvpn.jnu.edu.cn` 提供的图书馆与学术数据库校外访问入口及远程访问链接 |
-| 实验室安全 | `jnu-cli silab login [--browser chrome\|edge\|chromium]` | 可用：直接打开 `silab.jnu.edu.cn`（自动跳转 `icas.jnu.edu.cn` 认证）并保存会话 Cookie |
-| | `jnu-cli silab status` | 可用：检查本地 SILab 会话是否已保存（不做网络探测） |
+| 实验室安全 | `jnu-cli silab login [--browser chrome\|edge\|chromium]` | 可用：直接打开 `silab.jnu.edu.cn`（自动复用 `session.json` 中的统一认证会话并跳转 `icas.jnu.edu.cn`）并同步保存 Cookie 到 `session.json` 与 `silab-session.json` |
+| | `jnu-cli silab status` | 可用：检查本地 `session.json` / `silab-session.json` 中有效的 SILab 会话与统一认证 `CASTGC` 状态（不做网络探测） |
 | 开发工具 | `jnu-cli dev capture [--url URL \| --service <name>] [--include-html]` | 可用：直接打开目标网页录制 JSON XHR/fetch 响应（加 `--include-html` 可同时录制非认证页 `*.jnu.edu.cn` HTML 与 `3xx` 重定向目标；`--service notice`/`duty` 自动开启 HTML 录制与 DOM 兜底） |
 | | `jnu-cli dev import-har --file <HAR> [--out <capture.json>] [--include-html]` | 可用：将浏览器导出的 HAR 转换为 capture JSON，可选 `--include-html` 提取非认证页 HTML 与 `3xx` 重定向 |
 
@@ -164,10 +171,10 @@ $ jnu-cli course today
 ```text
 User / AI Agent
   -> jnu-cli CLI (src/main.js, structured JSON contract)
-  -> Domain modules (auth / term / course / grade / exam / eval / notice / duty / jwxk / ehall / mynet / webvpn / fee / library / profile / catalog / program / completion / silab / doctor / dev)
+  -> Domain modules (auth / term / course / grade / exam / eval / notice / duty / jwxk / ehall / info / mynet / webvpn / fee / library / profile / catalog / program / completion / silab / doctor / dev)
   -> Pure parsers & helpers (src/parsers/*-parser.js, src/lib/cas.js, src/lib/qrcode.js)
   -> HTTP Clients + CookieJar (~/.jnu-cli/session.json)
-  -> JNU systems via icas.jnu.edu.cn SSO after verified capture (jw.jnu.edu.cn / jwxk.jnu.edu.cn / ehall.jnu.edu.cn / www.jnu.edu.cn / webapi4.jnu.edu.cn / cw.jnu.edu.cn / mynet.jnu.edu.cn / webvpn.jnu.edu.cn / lib.jnu.edu.cn / silab.jnu.edu.cn)
+  -> JNU systems via icas.jnu.edu.cn SSO after verified capture (jw.jnu.edu.cn / jwxk.jnu.edu.cn / ehall.jnu.edu.cn / info.jnu.edu.cn / www.jnu.edu.cn / webapi4.jnu.edu.cn / cw.jnu.edu.cn / mynet.jnu.edu.cn / webvpn.jnu.edu.cn / lib.jnu.edu.cn / silab.jnu.edu.cn)
 ```
 
 完整返回格式与错误码说明见 [docs/cli-contract.md](docs/cli-contract.md)。
@@ -176,14 +183,11 @@ User / AI Agent
 
 ## 规划中系统（暂未编写代码）
 
-以下系统已列入后续扩展规划，待抓包或抓取门户条目后再逐步实现：
+以下系统已列入后续扩展规划，待抓包后再逐步实现：
 
 ### 1. 学生工作管理系统（`https://stuit.jnu.edu.cn`）
 - 经 `icas.jnu.edu.cn` 统一认证登录，学生角色界面包含以下 17 项功能模块：
   - **学生基本信息管理**、**综合测评**、**获奖记录**、**奖助学金管理**、**荣誉称号管理**、**成绩管理**、**综合查询**、**违纪处分**、**缓交学费**、**减免学费**、**困难认定**、**学习教育经历**、**诚信认定**、**国情教育研习营申…（研习营申请）**、**社会资助**、**勤工助学**、**助学贷款**。
-
-### 2. 融合门户（`https://info.jnu.edu.cn`）
-- 经 `icas.jnu.edu.cn` 统一认证登录，后续计划抓取门户内展示的各业务系统入口与功能条目，按条目清单逐步评估与接入 CLI 模块。
 
 ---
 

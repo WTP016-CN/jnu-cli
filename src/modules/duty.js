@@ -14,7 +14,7 @@ export const DUTY_HOST = 'webapi4.jnu.edu.cn';
 export { DUTY_BASE_URL, DUTY_LIST_URL, DUTY_PORTAL_URL };
 
 const LOGIN_HINT =
-  'Run `jnu-cli auth login --service duty` (opens https://webapi4.jnu.edu.cn/jqzb/ and redirects to JNU unified auth) and retry.';
+  'Run `jnu-cli auth refresh` or `jnu-cli auth login` first (if webapi4.jnu.edu.cn still requires interactive login, run `jnu-cli auth login --service duty`).';
 
 export async function listDutySchedules({
   category,
@@ -25,17 +25,20 @@ export async function listDutySchedules({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist = true
 } = {}) {
   let html;
   let sourceUrl = DUTY_BASE_URL;
+  const useMock = isMockMode() && !fetchImpl;
 
-  if (isMockMode()) {
+  if (useMock) {
     const entry = await readMockRoute('DUTY GET /jqzb/', { loginHint: LOGIN_HINT });
     html = typeof entry === 'string' ? entry : String(entry?.html ?? '');
   } else {
     const fetched = await withServiceSession(
       {
+        service: 'duty',
         host: DUTY_HOST,
         entryUrl: DUTY_BASE_URL,
         paceKey: 'duty',
@@ -45,6 +48,7 @@ export async function listDutySchedules({
         emptyBodyMeansAuthExpired: true,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       ({ requestHtml }) => requestHtml(DUTY_BASE_URL, { referer: DUTY_PORTAL_URL })
@@ -54,7 +58,7 @@ export async function listDutySchedules({
   }
 
   const parsed = parseDutyDirectoryHtml(html, { baseUrl: sourceUrl });
-  if (!isMockMode() && parsed.units.length === 0 && !/contentNav|getUnits\.php/i.test(html)) {
+  if (!useMock && parsed.units.length === 0 && !/contentNav|getUnits\.php/i.test(html)) {
     throw new CliError('UPSTREAM_CHANGED', 'webapi4.jnu.edu.cn/jqzb/ returned an unexpected HTML structure.', {
       hint: 'Capture current traffic with `jnu-cli dev capture --service duty` and update the parser.'
     });
@@ -102,8 +106,10 @@ export async function viewDutyRoster({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist = true
 } = {}) {
+  const useMock = isMockMode() && !fetchImpl;
   const hasId = id !== undefined && id !== null && String(id).trim() !== '';
   const hasUnit = unit !== undefined && unit !== null && String(unit).trim() !== '';
 
@@ -133,7 +139,7 @@ export async function viewDutyRoster({
     if (!hasId) {
       const dir = await fetchDirectory();
       const directory = parseDutyDirectoryHtml(dir.html, { baseUrl: dir.url });
-      if (!isMockMode() && directory.units.length === 0 && !/contentNav|getUnits\.php/i.test(dir.html)) {
+      if (!useMock && directory.units.length === 0 && !/contentNav|getUnits\.php/i.test(dir.html)) {
         throw new CliError('UPSTREAM_CHANGED', 'webapi4.jnu.edu.cn/jqzb/ returned an unexpected HTML structure.', {
           hint: 'Capture current traffic with `jnu-cli dev capture --service duty` and update the parser.'
         });
@@ -186,7 +192,7 @@ export async function viewDutyRoster({
   };
 
   let outcome;
-  if (isMockMode()) {
+  if (useMock) {
     outcome = await runLookup({
       fetchDirectory: async () => {
         const entry = await readMockRoute('DUTY GET /jqzb/', { loginHint: LOGIN_HINT });
@@ -200,6 +206,7 @@ export async function viewDutyRoster({
   } else {
     outcome = await withServiceSession(
       {
+        service: 'duty',
         host: DUTY_HOST,
         entryUrl: DUTY_BASE_URL,
         paceKey: 'duty',
@@ -209,25 +216,68 @@ export async function viewDutyRoster({
         emptyBodyMeansAuthExpired: false,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
-      ({ requestHtml }) =>
-        runLookup({
+      ({ requestHtml, exchangeCas }) => {
+        let directoryVerified = false;
+        return runLookup({
           fetchDirectory: async () => {
-            const res = await requestHtml(DUTY_BASE_URL, { referer: DUTY_PORTAL_URL });
+            let res = await requestHtml(DUTY_BASE_URL, { referer: DUTY_PORTAL_URL });
+            if (res.html.trim() === '') {
+              const exchange = await exchangeCas();
+              if (exchange.ok) {
+                res = await requestHtml(DUTY_BASE_URL, { referer: DUTY_PORTAL_URL, retryOnCas: false });
+              }
+            }
             if (res.html.trim() === '') {
               throw new CliError('LOGIN_REQUIRED', `${DUTY_HOST} returned an empty directory response.`, {
                 hint: LOGIN_HINT
               });
             }
+            directoryVerified = true;
             return res;
           },
-          fetchUnitHtml: (url) =>
-            requestHtml(url, {
+          fetchUnitHtml: async (url) => {
+            const unitRequestOptions = {
               referer: DUTY_BASE_URL,
               headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            })
-        })
+            };
+            const res = await requestHtml(url, unitRequestOptions);
+            if (res.html.trim() !== '' || directoryVerified) {
+              return res;
+            }
+            // Empty getUnits.php body can indicate either an unpopulated unitId or an expired session.
+            // Probe /jqzb/ without auto-retry so we can distinguish an active session from auth expiry.
+            let sessionExpired = false;
+            try {
+              const dirProbe = await requestHtml(DUTY_BASE_URL, {
+                referer: DUTY_PORTAL_URL,
+                retryOnCas: false
+              });
+              sessionExpired = dirProbe.html.trim() === '';
+            } catch (error) {
+              if (error?.code === 'LOGIN_REQUIRED') {
+                sessionExpired = true;
+              } else {
+                throw error;
+              }
+            }
+            if (!sessionExpired) {
+              directoryVerified = true;
+              return res;
+            }
+            const exchange = await exchangeCas();
+            if (!exchange.ok) {
+              throw new CliError('LOGIN_REQUIRED', `${DUTY_HOST} session expired.`, {
+                hint: LOGIN_HINT,
+                ...(exchange.attempted ? { details: { reason: exchange.reason } } : {})
+              });
+            }
+            return requestHtml(url, { ...unitRequestOptions, retryOnCas: false });
+          }
+        });
+      }
     );
   }
 

@@ -1209,65 +1209,522 @@
   "DUTY GET /jqzb/": "<div class=\"contentNav\"><div class=\"title\"><h2 style=\"text-align: center\"><span>2027年元旦节各单位值班汇总</span></h2></div><!--春节假期值班代码开始 --!><!--<div><h3>国庆节总值班</h3><ul><li id='exits_data'><a href=\"javascript:\" class=\"on_click\">总值班</a></li></ul></div>--><!-- 春节假期值班代码结束 --!><div><h3>党群机关</h3><ul><li>党政办公室</li></ul></div><div><h3>行政机关</h3><ul><li>本科生院</li></ul></div><div><h3>直属单位</h3><ul><li id = 'exits_data'><a href=\"javascript:\" class=\"on_click\"><input id=\"unitId\" class=\"unitId_157\" type=\"hidden\" value=\"157\">图书馆</a></li><li id = 'exits_data'><a href=\"javascript:\" class=\"on_click\"><input id=\"unitId\" class=\"unitId_160\" type=\"hidden\" value=\"160\">网络与教育技术中心</a></li></ul></div></div>",
   "DUTY GET /jqzb/getUnits.php?unitId=157": "<div id='show'><h2 style=\"text-align: center\"><span>图书馆</span>元旦节值班表</h2><!--<div style=\"min-width: 755px;\">--> <div><span style=\"font-weight: bold;\">单位备注：</span>假期开馆时间调整，请联系值班室</div><div class='table-responsive' id='table_show'><table class='table'><tr><th>序号</th><th>值班日期</th><th>值班人员</th><th>电话</th><th>手机号码</th><th>值班地点</th><th>带班领导</th><th>领导电话</th><th id=\"Bz\">备注</th></tr><tr><td>1</td><td>2027-01-01</td><td>陈老师</td><td>020-85220001</td><td>13800000001</td><td>石牌图书馆101</td><td>林老师</td><td>13800000002</td><td>早班</td></tr><tr><td>2</td><td>2027-01-02</td><td>周老师</td><td>020-85220002</td><td>13800000003</td><td>番禺图书馆208</td><td>王老师</td><td>13800000004</td><td></td></tr></table></div></div>",
   "DUTY GET /jqzb/getUnits.php?unitId=160": "<div id='show'><h2 style=\"text-align: center\"><span>网络与教育技术中心</span>元旦节值班表</h2><div class='table-responsive' id='table_show'><table class='table'><tr><th>序号</th><th>值班日期</th><th>值班人员</th><th>电话</th><th>手机号码</th><th>值班地点</th><th>带班领导</th><th>领导电话</th><th id=\"Bz\">备注</th></tr><tr><td>1</td><td>2027-01-01</td><td>吴老师</td><td>020-85220010</td><td>13800000010</td><td>网络中心302</td><td>赵老师</td><td>13800000011</td><td>网络保障</td></tr></table></div></div>",
-  "JWXK GET /rounds": {
-    "data": [
+  "JWXK GET /xsxkapp/sys/xsxkapp/student/2026000001.do": {
+    "code": "1",
+    "msg": "查询成功",
+    "data": {
+      "code": "2026000001",
+      "number": "2026000001",
+      "name": "测试同学",
+      "engName": "Test Student",
+      "campus": "2",
+      "campusName": "番禺校区",
+      "collegeName": "信息科学技术学院",
+      "departmentName": "计算机科学与技术",
+      "grade": "2026",
+      "totalCredit": 26,
+      "limitElective": "999,26",
+      "loginTime": "2026-12-23 09:00:00",
+      "lastVisitTime": "2026-12-23 09:05:00",
+      "electiveBatchList": [
+        {
+          "code": "MOCK-ROUND-MAIN-02",
+          "name": "2026-2027学年第二学期正选（番禺校区）",
+          "engName": "2026-2027 Term 2 Main Selection",
+          "schoolTerm": "2026-2027-2",
+          "schoolTermName": "2026-2027学年 第2学期",
+          "typeCode": "02",
+          "typeName": "正选",
+          "tacticCode": "01",
+          "tacticName": "可选可退",
+          "batchType": "01",
+          "beginTime": "2027-02-20 09:00:00",
+          "endTime": "2027-02-25 17:00:00",
+          "currentTime": "2027-02-21 10:00:00",
+          "weekRange": "1-16",
+          "isOpen": "1",
+          "active": "1",
+          "isInit": "1",
+          "canSelect": "1",
+          "noSelectReason": null,
+          "displayTJKC": "1",
+          "displayFANKC": "1",
+          "displayFAWKC": "0",
+          "displayCXKC": "0",
+          "displayTYKC": "0",
+          "displayXGXK": "1",
+          "displayFX": "0",
+          "displayALLKC": "1"
+        },
+        {
+          "code": "MOCK-ROUND-PRE-01",
+          "name": "2026-2027学年第二学期预选（通识选修）",
+          "engName": "2026-2027 Term 2 Pre-Selection",
+          "schoolTerm": "2026-2027-2",
+          "schoolTermName": "2026-2027学年 第2学期",
+          "typeCode": "01",
+          "typeName": "预选",
+          "tacticCode": "01",
+          "tacticName": "志愿选课",
+          "batchType": "01",
+          "beginTime": "2027-01-05 09:00:00",
+          "endTime": "2027-01-09 17:00:00",
+          "currentTime": "2027-01-06 10:00:00",
+          "weekRange": "1-16",
+          "isOpen": "1",
+          "active": "1",
+          "isInit": "1",
+          "canSelect": "1",
+          "noSelectReason": null,
+          "displayTJKC": "0",
+          "displayFANKC": "0",
+          "displayFAWKC": "0",
+          "displayCXKC": "0",
+          "displayTYKC": "0",
+          "displayXGXK": "1",
+          "displayFX": "0",
+          "displayALLKC": "0"
+        },
+        {
+          "code": "MOCK-ROUND-SHP-03",
+          "name": "2026-2027学年第二学期正选（石牌校区）",
+          "engName": "2026-2027 Term 2 Shipai Selection",
+          "schoolTerm": "2026-2027-2",
+          "schoolTermName": "2026-2027学年 第2学期",
+          "typeCode": "02",
+          "typeName": "正选",
+          "tacticCode": "01",
+          "tacticName": "可选可退",
+          "batchType": "01",
+          "beginTime": "2027-02-20 09:00:00",
+          "endTime": "2027-02-25 17:00:00",
+          "currentTime": "2027-02-21 10:00:00",
+          "weekRange": "1-16",
+          "isOpen": "1",
+          "active": "1",
+          "isInit": "1",
+          "canSelect": "0",
+          "noSelectReason": "不在选课轮次范围内",
+          "displayTJKC": "1",
+          "displayFANKC": "1",
+          "displayFAWKC": "0",
+          "displayCXKC": "0",
+          "displayTYKC": "0",
+          "displayXGXK": "0",
+          "displayFX": "0",
+          "displayALLKC": "0"
+        }
+      ]
+    }
+  },
+  "JWXK POST /xsxkapp/sys/xsxkapp/student/xkxf.do": {
+    "code": "1",
+    "msg": "查询成功",
+    "data": {
+      "needCredit": 18,
+      "needCreditZx": 16,
+      "needCreditFx": 2,
+      "limitElective": "999,26"
+    }
+  },
+  "JWXK GET /xsxkapp/sys/xsxkapp/elective/courseResult.do": {
+    "code": "1",
+    "msg": "查询成功",
+    "dataList": [
       {
-        "roundId": "JWXK-2026-1-01",
-        "roundName": "2026-2027学年第一学期正选",
-        "term": "2026-1",
-        "startTime": "2026-09-01 09:00",
-        "endTime": "2026-09-05 17:00",
-        "active": true,
-        "selectable": true
+        "teachingClassID": "2627200001",
+        "courseNumber": "DCS201",
+        "courseName": "数据结构与算法",
+        "engCourseName": "Data Structures and Algorithms",
+        "courseIndex": "01",
+        "teacherName": "张老师",
+        "department": "0008",
+        "departmentName": "信息科学技术学院",
+        "campus": "2",
+        "campusName": "番禺校区",
+        "credit": 4,
+        "hours": 64,
+        "teachingPlace": "1-16周 星期一 第1-2节 番禺教学大楼201室",
+        "classCapacity": 80,
+        "numberOfSelected": 76,
+        "numberOfFirstVolunteer": 76,
+        "isFull": "0",
+        "isConflict": "0",
+        "conflictDesc": null,
+        "courseNatureName": "必修",
+        "courseTypeName": "专业必修",
+        "publicCourseType": null,
+        "publicCourseTypeName": null,
+        "examTypeName": "闭卷笔试",
+        "examTime": "18周 星期二 10:20-12:10",
+        "isMooc": "0",
+        "isPublicCourse": "0",
+        "teachLanguageName": "中文",
+        "extInfo": "无",
+        "courseUrl": "无",
+        "chooseVolunteer": null,
+        "isChoose": "1",
+        "selected": true,
+        "teachingTimeList": [
+          {
+            "timeType": "1",
+            "week": "1-16周",
+            "dayOfWeek": 1,
+            "dayOfWeekName": "星期一",
+            "beginSection": 1,
+            "endSection": 2,
+            "campus": "2",
+            "campusName": "番禺校区",
+            "place": "番禺教学大楼201室"
+          }
+        ]
       }
     ]
   },
-  "JWXK GET /selected": {
-    "data": [
+  "JWXK GET /xsxkapp/sys/xsxkapp/elective/volunteerResult.do": {
+    "code": "1",
+    "msg": "查询成功",
+    "dataList": [
       {
-        "courseCode": "DCS201",
-        "courseName": "数据结构与算法",
-        "classNo": "01",
-        "teacher": "张老师",
-        "credits": 3,
-        "schedule": "周一 1-2节",
-        "campus": "番禺校区",
-        "category": "专业必修",
-        "capacity": 80,
-        "enrolled": 76,
-        "selected": true
+        "teachingClassID": "2627200091",
+        "courseNumber": "GEN305",
+        "courseName": "人工智能通识课",
+        "engCourseName": "General Education in AI",
+        "courseIndex": "02",
+        "teacherName": "王老师",
+        "department": "0008",
+        "departmentName": "信息科学技术学院",
+        "campus": "2",
+        "campusName": "番禺校区",
+        "credit": 2,
+        "hours": 32,
+        "teachingPlace": "1-16周 星期三 第5-6节 番禺教学大楼305室",
+        "classCapacity": 120,
+        "numberOfSelected": 95,
+        "numberOfFirstVolunteer": 112,
+        "isFull": "0",
+        "isConflict": "0",
+        "conflictDesc": null,
+        "courseNatureName": "选修",
+        "courseTypeName": "通识教育选修课",
+        "publicCourseType": "02",
+        "publicCourseTypeName": "科学技术类",
+        "examTypeName": "论文",
+        "examTime": null,
+        "isMooc": "0",
+        "isPublicCourse": "1",
+        "teachLanguageName": "中文",
+        "extInfo": "第一志愿填报",
+        "courseUrl": "无",
+        "chooseVolunteer": 1,
+        "isChoose": "1"
       }
     ]
   },
-  "JWXK GET /courses": {
-    "data": [
+  "JWXK POST /xsxkapp/sys/xsxkapp/elective/recommendedCourse.do": {
+    "code": "1",
+    "msg": "查询成功",
+    "totalCount": 3,
+    "dataList": [
       {
-        "courseCode": "DCS201",
+        "courseNumber": "DCS201",
         "courseName": "数据结构与算法",
-        "classNo": "01",
-        "teacher": "张老师",
-        "credits": 3,
-        "schedule": "周一 1-2节",
-        "campus": "番禺校区",
-        "category": "专业必修",
-        "capacity": 80,
-        "enrolled": 76,
-        "selected": true
+        "engCourseName": "Data Structures and Algorithms",
+        "departmentName": "信息科学技术学院",
+        "credit": 4,
+        "hours": 64,
+        "courseNatureName": "必修",
+        "typeName": "专业必修",
+        "type": "TJKC",
+        "selected": true,
+        "number": 2,
+        "tcList": [
+          {
+            "teachingClassID": "2627200001",
+            "courseIndex": "01",
+            "teacherName": "张老师",
+            "campus": "2",
+            "campusName": "番禺校区",
+            "teachingPlace": "1-16周 星期一 第1-2节 番禺教学大楼201室",
+            "classCapacity": 80,
+            "numberOfSelected": 76,
+            "numberOfFirstVolunteer": 76,
+            "isFull": "0",
+            "isConflict": "0",
+            "conflictDesc": null,
+            "examTypeName": "闭卷笔试",
+            "examTime": "18周 星期二 10:20-12:10",
+            "isMooc": "0",
+            "teachLanguageName": "中文",
+            "recommendSchoolClass": "2026级计算机科学与技术内招生1班",
+            "teachingMethod": "课堂讲授",
+            "extInfo": "无",
+            "isChoose": "1",
+            "chooseVolunteer": null
+          },
+          {
+            "teachingClassID": "2627200002",
+            "courseIndex": "02",
+            "teacherName": "李老师",
+            "campus": "0",
+            "campusName": "石牌校区",
+            "teachingPlace": "1-16周 星期二 第3-4节 校本部教学大楼302室",
+            "classCapacity": 80,
+            "numberOfSelected": 80,
+            "numberOfFirstVolunteer": 80,
+            "isFull": "1",
+            "isConflict": "1",
+            "conflictDesc": "与已选课程时间冲突",
+            "examTypeName": "闭卷笔试",
+            "examTime": "18周 星期二 10:20-12:10",
+            "isMooc": "0",
+            "teachLanguageName": "中文",
+            "recommendSchoolClass": "2026级计算机科学与技术内招生2班",
+            "teachingMethod": "课堂讲授",
+            "extInfo": "无",
+            "isChoose": "0",
+            "chooseVolunteer": null
+          }
+        ]
       },
       {
-        "courseCode": "GEN305",
-        "courseName": "人工智能通识课",
-        "classNo": "02",
-        "teacher": "王老师",
-        "credits": 2,
-        "schedule": "周三 5-6节",
-        "campus": "石牌校区",
-        "category": "通识选修",
-        "capacity": 120,
-        "enrolled": 95,
-        "selected": false
+        "courseNumber": "OS301",
+        "courseName": "操作系统原理",
+        "engCourseName": "Operating Systems",
+        "departmentName": "信息科学技术学院",
+        "credit": 3,
+        "hours": 48,
+        "courseNatureName": "必修",
+        "typeName": "专业必修",
+        "type": "TJKC",
+        "selected": false,
+        "number": 1,
+        "tcList": [
+          {
+            "teachingClassID": "2627200011",
+            "courseIndex": "01",
+            "teacherName": "陈老师",
+            "campus": "2",
+            "campusName": "番禺校区",
+            "teachingPlace": "1-16周 星期四 第3-4节 番禺教学大楼108室",
+            "classCapacity": 90,
+            "numberOfSelected": 65,
+            "numberOfFirstVolunteer": 65,
+            "isFull": "0",
+            "isConflict": "0",
+            "conflictDesc": null,
+            "examTypeName": "闭卷笔试",
+            "examTime": "18周 星期四 14:30-16:30",
+            "isMooc": "0",
+            "teachLanguageName": "双语",
+            "recommendSchoolClass": "2026级计算机科学与技术内招生1班",
+            "teachingMethod": "课堂讲授",
+            "extInfo": "无",
+            "isChoose": "0",
+            "chooseVolunteer": null
+          }
+        ]
       }
     ]
+  },
+  "JWXK POST /xsxkapp/sys/xsxkapp/elective/programCourse.do": {
+    "code": "1",
+    "msg": "查询成功",
+    "totalCount": 1,
+    "dataList": [
+      {
+        "courseNumber": "NET302",
+        "courseName": "计算机网络",
+        "engCourseName": "Computer Networks",
+        "departmentName": "信息科学技术学院",
+        "credit": 3,
+        "hours": 48,
+        "courseNatureName": "选修",
+        "typeName": "专业选修",
+        "type": "FANKC",
+        "selected": false,
+        "number": 1,
+        "tcList": [
+          {
+            "teachingClassID": "2627200031",
+            "courseIndex": "01",
+            "teacherName": "赵老师",
+            "campus": "2",
+            "campusName": "番禺校区",
+            "teachingPlace": "1-16周 星期五 第1-2节 番禺教学大楼402室",
+            "classCapacity": 70,
+            "numberOfSelected": 50,
+            "numberOfFirstVolunteer": 50,
+            "isFull": "0",
+            "isConflict": "0",
+            "conflictDesc": null,
+            "examTypeName": "闭卷笔试",
+            "examTime": "18周 星期五 10:20-12:10",
+            "isMooc": "0",
+            "teachLanguageName": "中文",
+            "recommendSchoolClass": "2026级计算机科学与技术内招生1班",
+            "teachingMethod": "课堂讲授",
+            "extInfo": "需完成实验环节",
+            "isChoose": "0",
+            "chooseVolunteer": null
+          }
+        ]
+      }
+    ]
+  },
+  "JWXK POST /xsxkapp/sys/xsxkapp/elective/publicCourse.do": {
+    "code": "1",
+    "msg": "查询成功",
+    "totalCount": 2,
+    "dataList": [
+      {
+        "teachingClassID": "2627200091",
+        "courseNumber": "GEN305",
+        "courseName": "人工智能通识课",
+        "engCourseName": "General Education in AI",
+        "courseIndex": "02",
+        "teacherName": "王老师",
+        "department": "0008",
+        "departmentName": "信息科学技术学院",
+        "campus": "2",
+        "campusName": "番禺校区",
+        "credit": 2,
+        "hours": 32,
+        "teachingPlace": "1-16周 星期三 第5-6节 番禺教学大楼305室",
+        "classCapacity": 120,
+        "numberOfSelected": 95,
+        "numberOfFirstVolunteer": 112,
+        "isFull": "0",
+        "isConflict": "0",
+        "conflictDesc": null,
+        "courseNatureName": "选修",
+        "courseTypeName": "通识教育选修课",
+        "publicCourseType": "02",
+        "publicCourseTypeName": "科学技术类",
+        "examTypeName": "论文",
+        "examTime": null,
+        "isMooc": "0",
+        "isPublicCourse": "1",
+        "teachLanguageName": "中文",
+        "extInfo": "无",
+        "courseUrl": "无",
+        "chooseVolunteer": 1,
+        "isChoose": "1"
+      },
+      {
+        "teachingClassID": "2627200092",
+        "courseNumber": "ART201",
+        "courseName": "岭南音乐鉴赏",
+        "engCourseName": "Lingnan Music Appreciation",
+        "courseIndex": "01",
+        "teacherName": "周老师",
+        "department": "0021",
+        "departmentName": "艺术学院",
+        "campus": "0",
+        "campusName": "石牌校区",
+        "credit": 2,
+        "hours": 32,
+        "teachingPlace": "1-16周 星期四 第7-8节 校本部教学大楼105室",
+        "classCapacity": 100,
+        "numberOfSelected": 82,
+        "numberOfFirstVolunteer": 88,
+        "isFull": "0",
+        "isConflict": "0",
+        "conflictDesc": null,
+        "courseNatureName": "选修",
+        "courseTypeName": "通识教育选修课",
+        "publicCourseType": "04",
+        "publicCourseTypeName": "人文艺术类",
+        "examTypeName": "考查",
+        "examTime": null,
+        "isMooc": "1",
+        "isPublicCourse": "1",
+        "teachLanguageName": "中文",
+        "extInfo": "线上线下混合教学",
+        "courseUrl": "https://course.jnu.edu.cn/mock/art201",
+        "chooseVolunteer": null,
+        "isChoose": "0"
+      }
+    ]
+  },
+  "JWXK GET /xsxkapp/sys/xsxkapp/publicinfo/queryjxb.do": {
+    "code": "1",
+    "msg": "查询成功",
+    "data": {
+      "teachingClassID": "2627200001",
+      "courseNumber": "DCS201",
+      "courseName": "数据结构与算法",
+      "engCourseName": "Data Structures and Algorithms",
+      "courseIndex": "01",
+      "teacherName": "张老师",
+      "credit": 4,
+      "hours": 64,
+      "departmentName": "信息科学技术学院",
+      "campus": "2",
+      "campusName": "番禺校区",
+      "courseNatureName": "必修",
+      "courseTypeName": "专业必修",
+      "publicCourseTypeName": null,
+      "teachingMethod": "课堂讲授",
+      "teachLanguageName": "中文",
+      "isMooc": "0",
+      "examTypeName": "闭卷笔试",
+      "examTime": "18周 星期二 10:20-12:10",
+      "teachingPlace": "1-16周 星期一 第1-2节 番禺教学大楼201室",
+      "classCapacity": 80,
+      "numberOfSelected": 76,
+      "numberOfFirstVolunteer": 76,
+      "isFull": "0",
+      "allowSelectOut": "1",
+      "courseUrl": "无",
+      "extInfo": "需自备实验报告本",
+      "schoolClassMapDetail": {
+        "260801": "2026级计算机科学与技术内招生1班",
+        "260802": "2026级软件工程内招生1班"
+      },
+      "recommendSchoolClass": "2026级计算机科学与技术内招生1班,2026级软件工程内招生1班",
+      "teachingTimeList": [
+        {
+          "timeType": "1",
+          "week": "1-16周",
+          "dayOfWeek": 1,
+          "dayOfWeekName": "星期一",
+          "beginSection": 1,
+          "endSection": 2,
+          "campus": "2",
+          "campusName": "番禺校区",
+          "place": "番禺教学大楼201室"
+        },
+        {
+          "timeType": "2",
+          "week": "18周",
+          "dayOfWeek": 2,
+          "dayOfWeekName": "星期二",
+          "date": "2027-07-06",
+          "beginTime": "10:20",
+          "endTime": "12:10",
+          "campus": "2",
+          "campusName": "番禺校区",
+          "place": "番禺教学大楼214室"
+        }
+      ],
+      "limitKindList": [
+        {
+          "code": "01",
+          "typeName": "院系限制",
+          "limitType": "允许",
+          "value": "信息科学技术学院",
+          "description": "仅限信息科学技术学院学生选课"
+        },
+        {
+          "code": "02",
+          "typeName": "校区限制",
+          "limitType": "允许",
+          "value": "番禺校区",
+          "description": "面向番禺校区开设"
+        }
+      ]
+    }
   },
   "EHALL POST /taskcenter/api/me/apps": {
     "success": true,
@@ -1537,6 +1994,441 @@
       }
     ],
     "noAllAccess": false
+  },
+  "INFO GET /init": {
+    "code": 0,
+    "msg": "success",
+    "data": {
+      "user": {
+        "userId": "2026000001",
+        "userName": "示例同学",
+        "userTag": "学生",
+        "userTagValue": "student",
+        "userDep": "信息科学技术学院",
+        "mobile": "13800000000",
+        "email": "student@example.invalid",
+        "avatar": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJgggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "superAdmin": false,
+        "permissions": [],
+        "tagList": ["学生"],
+        "roles": ["STUDENT"],
+        "permissionUnits": [],
+        "position": "本科生",
+        "positionId": "P01",
+        "offName": "番禺校区",
+        "offId": "O01",
+        "cas": true,
+        "admin": false
+      },
+      "most": [
+        {
+          "id": "app-jw-01",
+          "appName": "本科教务系统\t",
+          "shortName": "教务系统 ",
+          "appCode": "a516b5f1-ac18",
+          "appIcon": "/file/show/icon-jw.png",
+          "sort": 1,
+          "recommend": 1,
+          "accessTime": "2026-10-25 09:00:00",
+          "averageScore": 4.9,
+          "modifyScore": null,
+          "type": "信息系统"
+        }
+      ],
+      "recent": [
+        {
+          "id": "app-cw-01",
+          "appName": "财务管理信息系统",
+          "shortName": "财务系统",
+          "appCode": "a2f6ced3-b37a",
+          "appIcon": "icon-cw.png",
+          "sort": 2,
+          "recommend": 0,
+          "accessTime": "2026-10-26 10:15:00",
+          "averageScore": 4.7,
+          "modifyScore": null,
+          "type": "信息系统"
+        }
+      ],
+      "ad": [
+        {
+          "imgPath": "/file/show/banner-01.jpg",
+          "adUrl": "https://info.jnu.edu.cn/details/a516b5f1-ac18"
+        }
+      ],
+      "total": 1234567,
+      "today": 4321
+    }
+  },
+  "INFO GET /findList": {
+    "code": 0,
+    "msg": "success",
+    "data": {
+      "服务类型": [
+        {
+          "cId": 1,
+          "cName": "信息系统",
+          "fatherId": 0,
+          "sort": 1,
+          "subCategories": [],
+          "xiaList": null
+        },
+        {
+          "cId": 2,
+          "cname": "数字资源",
+          "fatherId": 0,
+          "sort": 2,
+          "subCategories": [],
+          "xiaList": null
+        }
+      ],
+      "服务主题": [
+        {
+          "cId": 10,
+          "cName": "教务/教学",
+          "fatherId": 0,
+          "sort": 1,
+          "subCategories": [
+            {
+              "cId": 101,
+              "cname": "选课与课表",
+              "fatherId": 10,
+              "sort": 1
+            },
+            {
+              "cId": 102,
+              "cName": "成绩与学籍",
+              "fatherId": 10,
+              "sort": 2
+            }
+          ],
+          "xiaList": null
+        },
+        {
+          "cId": 20,
+          "cname": "财务/资产",
+          "fatherId": 0,
+          "sort": 2,
+          "subCategories": [],
+          "xiaList": null
+        }
+      ],
+      "服务单位": [
+        {
+          "untisName": "机关部处",
+          "units": [
+            {
+              "id": "u-101",
+              "value": "u-101",
+              "status": 1,
+              "unitName": "本科生院",
+              "introduction": "本科教学管理与学籍服务",
+              "introductionEn": "Undergraduate School",
+              "logo": "/file/show/unit-jwc.png",
+              "address": "行政办公楼201",
+              "officePhone": "020-85220001",
+              "email": "jwc@jnu.edu.cn",
+              "officialWebsite": "jwc.jnu.edu.cn",
+              "officialWechat": "JNU_JWC",
+              "sort": 1,
+              "fatherId": 0,
+              "host": "jwc.jnu.edu.cn"
+            },
+            {
+              "id": "u-102",
+              "value": "u-102",
+              "status": 1,
+              "unitName": "财务与国有资产管理处",
+              "introduction": "学费与财务报销服务",
+              "introductionEn": "Finance Office",
+              "logo": "/file/show/unit-cw.png",
+              "address": "行政办公楼305",
+              "officePhone": "020-85220002",
+              "email": "cw@jnu.edu.cn",
+              "officialWebsite": "https://cw.jnu.edu.cn",
+              "officialWechat": "JNU_CW",
+              "sort": 2,
+              "fatherId": 0,
+              "host": "cw.jnu.edu.cn"
+            }
+          ]
+        },
+        {
+          "untisName": "直属单位",
+          "units": [
+            {
+              "id": "u-201",
+              "value": "u-201",
+              "status": 1,
+              "unitName": "图书馆",
+              "introduction": "馆藏检索与电子资源",
+              "introductionEn": "Library",
+              "logo": "/file/show/unit-lib.png",
+              "address": "校本部图书馆",
+              "officePhone": "020-85220003",
+              "email": "lib@jnu.edu.cn",
+              "officialWebsite": "https://lib.jnu.edu.cn/",
+              "officialWechat": "JNU_LIB",
+              "sort": 1,
+              "fatherId": 0,
+              "host": "lib.jnu.edu.cn"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "INFO POST /searchNew": {
+    "code": 0,
+    "msg": "success",
+    "data": {
+      "sortList": ["信息系统", "数字资源"],
+      "信息系统": [
+        {
+          "id": "es-1",
+          "appId": "app-jw-01",
+          "appName": "本科教务系统",
+          "shortName": "教务系统",
+          "appCode": "a516b5f1-ac18",
+          "appUrl": "jw.jnu.edu.cn",
+          "appIcon": "/file/show/icon-jw.png",
+          "typeName": "信息系统",
+          "depName": "本科生院 ",
+          "unitType": "机关部处",
+          "topicNames": ["教务/教学"],
+          "topicAttr": ["选课与课表"],
+          "identity": ["学生", "教职工"],
+          "serviceTime": "全天",
+          "serviceIntroduction": "本科生选课、课表、成绩与学籍查询",
+          "serviceContent": "教务信息管理",
+          "serviceProcess": "统一身份认证登录后访问",
+          "appVisits": 98210,
+          "appScore": 4.9,
+          "isTop": 1,
+          "topTime": "2026-09-01 00:00:00",
+          "customTag": "热门",
+          "contactInformation": "值班老师 13800009999"
+        },
+        {
+          "id": "es-2",
+          "appId": "app-cw-01",
+          "appName": "财务与国有资产管理处\t",
+          "shortName": "财务系统\t",
+          "appCode": "a2f6ced3-b37a",
+          "appUrl": "https://cw.jnu.edu.cn/CASLogin.aspx",
+          "appIcon": "icon-cw.png",
+          "typeName": "信息系统",
+          "depName": "财务与国有资产管理处\t",
+          "unitType": "机关部处",
+          "topicNames": ["财务/资产"],
+          "topicAttr": [],
+          "identity": ["学生", "教职工"],
+          "serviceTime": "工作日 08:30-17:30",
+          "serviceIntroduction": "校园统一缴费与财务查询",
+          "serviceContent": "学费查询与支付",
+          "serviceProcess": "统一身份认证登录",
+          "appVisits": 54120,
+          "appScore": 4.7,
+          "isTop": 0,
+          "topTime": null,
+          "customTag": null,
+          "contactInformation": "内部联系 020-85229999"
+        }
+      ],
+      "数字资源": [
+        {
+          "id": "es-3",
+          "appId": "app-cnki-01",
+          "appName": "中国知网",
+          "shortName": "知网",
+          "appCode": "ac9fc3d3-6591",
+          "appUrl": "/app/ac9fc3d3-6591",
+          "appIcon": "/file/show/icon-cnki.png",
+          "typeName": "数字资源",
+          "depName": "图书馆",
+          "unitType": "直属单位",
+          "topicNames": ["图书", "科研"],
+          "topicAttr": [],
+          "identity": ["学生", "教职工"],
+          "serviceTime": "全天",
+          "serviceIntroduction": "中文期刊与硕博论文数据库",
+          "serviceContent": "文献检索与下载",
+          "serviceProcess": "校园网或WebVPN访问",
+          "appVisits": 76500,
+          "appScore": 4.8,
+          "isTop": 0,
+          "topTime": null,
+          "customTag": null,
+          "contactInformation": "馆员联系 13900001111"
+        }
+      ]
+    }
+  },
+  "INFO POST /morePage": {
+    "code": 0,
+    "msg": "success",
+    "data": {
+      "信息系统": [
+        {
+          "id": "es-4",
+          "appId": "app-ehall-01",
+          "appName": "网上办事大厅",
+          "shortName": "办事大厅",
+          "appCode": "ehall-0001",
+          "appUrl": "https://ehall.jnu.edu.cn/taskcenter/workflow/index",
+          "appIcon": "/file/show/icon-ehall.png",
+          "typeName": "信息系统",
+          "depName": "网络与教育技术中心",
+          "unitType": "直属单位",
+          "topicNames": ["综合"],
+          "topicAttr": [],
+          "identity": ["学生", "教职工"],
+          "serviceTime": "全天",
+          "serviceIntroduction": "全校线上审批与服务大厅",
+          "serviceContent": "在线申请流程",
+          "serviceProcess": "统一身份认证登录后办理",
+          "appVisits": 41200,
+          "appScore": 4.6,
+          "isTop": 0,
+          "topTime": null,
+          "customTag": null,
+          "contactInformation": "内部电话 13800002222"
+        }
+      ]
+    }
+  },
+  "INFO POST /getAppFromESById": {
+    "code": 0,
+    "msg": "success",
+    "data": {
+      "id": "es-1",
+      "appCode": "a516b5f1-ac18",
+      "appName": "本科教务系统 ",
+      "shortName": "教务系统",
+      "typeName": "信息系统",
+      "typeId": 1,
+      "depName": "本科生院",
+      "depId": "u-101",
+      "appUrl": "/app/a516b5f1-ac18",
+      "appIcon": "/file/show/icon-jw.png",
+      "qrCode": "data:image/png;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "appVisits": 98210,
+      "appScore": 4.9,
+      "isTop": 1,
+      "isCollect": 0,
+      "appStatus": 1,
+      "reviewStatus": 1,
+      "serviceTime": "全天",
+      "serviceIntroduction": "本科生选课、课表、成绩与学籍查询",
+      "serviceContent": "涵盖个人课表、成绩查询、考试安排及学业完成情况",
+      "serviceProcess": "1. 统一身份认证登录；2. 选择教务模块办理",
+      "topicNames": ["教务/教学"],
+      "topicId": [10],
+      "identity": ["学生", "教职工"],
+      "appScope": ["石牌校区", "番禺校区", "珠海校区"],
+      "serviceUnits": [],
+      "fileName": null,
+      "filePath": null,
+      "createTime": "2024-03-01 10:00:00",
+      "updateTime": "2026-09-15 12:30:00",
+      "reviewTime": "2026-09-16 09:00:00",
+      "maintainer": "张运维",
+      "reviewer": "李审核",
+      "contactInformation": "张运维 13800003333",
+      "userIds": ["2026000001", "2026000002"],
+      "userScores": [{ "userId": "2026000001", "score": 5 }],
+      "baseItemList": [
+        {
+          "id": "bi-1",
+          "catId": "c-1",
+          "itemName": "受理条件",
+          "itemType": "text",
+          "orderId": 1,
+          "text": [
+            {
+              "id": "t-1",
+              "appId": "app-jw-01",
+              "catId": "c-1",
+              "itemId": "bi-1",
+              "content1": "在校全日制本科生及任课教师",
+              "content2": null,
+              "content3": null,
+              "orderId": 1,
+              "backup2": null
+            }
+          ],
+          "textContent": "在校全日制本科生及任课教师",
+          "navigationId": null
+        }
+      ],
+      "customItemList": [
+        {
+          "id": "ci-1",
+          "catId": "c-2",
+          "itemName": "常见问题",
+          "itemType": "list",
+          "orderId": 2,
+          "text": [
+            {
+              "id": "t-2",
+              "appId": "app-jw-01",
+              "catId": "c-2",
+              "itemId": "ci-1",
+              "content1": "无法登录怎么办？",
+              "content2": "请确认已通过统一身份认证并处于校园网/WebVPN环境。",
+              "content3": null,
+              "orderId": 1,
+              "backup2": null
+            }
+          ],
+          "textContent": null,
+          "navigationId": null
+        }
+      ],
+      "baseInputItemList": [],
+      "notInputItemList": []
+    }
+  },
+  "INFO GET /dm/nav/list": {
+    "code": 0,
+    "msg": "success",
+    "data": [
+      {
+        "id": "nav-1",
+        "type": 0,
+        "url": "/",
+        "urlType": 1,
+        "sort": 1,
+        "title": "首页",
+        "activeKey": "home"
+      },
+      {
+        "id": "nav-2",
+        "type": 0,
+        "url": "ehall.jnu.edu.cn/taskcenter/workflow/index",
+        "urlType": 2,
+        "sort": 2,
+        "title": "办事大厅",
+        "activeKey": "ehall"
+      }
+    ]
+  },
+  "INFO GET /news": {
+    "code": 0,
+    "msg": "success",
+    "data": [
+      {
+        "id": "100001",
+        "title": "关于2026-2027学年秋季学期选课安排的通知",
+        "time": "2026-10-23",
+        "portalUrl": "https://www.jnu.edu.cn/2026/1023/c2619a100001/page.psp"
+      },
+      {
+        "id": "100002",
+        "title": "关于期末考试周安排的通知",
+        "time": "2026-11-05 09:30:00"
+      }
+    ]
   },
   "POST /jwapp/sys/funauthapp/api/changeAppRole/cjcx/20200716150916600.do": {
     "success": true

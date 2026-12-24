@@ -1,0 +1,590 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Writable } from 'node:stream';
+import test from 'node:test';
+
+import { exitCodeFor } from '../src/lib/errors.js';
+import {
+  JWXT_LOGIN_URL,
+  JwxtClient,
+  STUDENT_ROLE_ID,
+  resolveStudentId,
+  withClient
+} from '../src/lib/jwxt.js';
+import { saveState } from '../src/lib/state.js';
+import { run } from '../src/main.js';
+import { listDeferredExams } from '../src/modules/exam.js';
+import { viewProfile } from '../src/modules/profile.js';
+
+const CAS_COOKIE = {
+  name: 'CASTGC',
+  value: 'TGT-jwxt-mock',
+  domain: 'icas.jnu.edu.cn',
+  path: '/cas',
+  expires: -1
+};
+
+const WILDCARD_COOKIE = {
+  name: 'amp.locale',
+  value: 'zh',
+  domain: '.jnu.edu.cn',
+  path: '/',
+  expires: -1
+};
+
+const STALE_JWXT_COOKIE = {
+  name: 'JSESSIONID',
+  value: 'stale-jwxt-session',
+  domain: 'jw.jnu.edu.cn',
+  path: '/',
+  expires: -1
+};
+
+test('JwxtClient.hasJwxtSession enforces exactHost and ignores wildcard .jnu.edu.cn cookies', () => {
+  const client = new JwxtClient({
+    state: { cookies: [CAS_COOKIE, WILDCARD_COOKIE] },
+    fetchImpl: async () => new Response('{}', { status: 200 }),
+    persist: false
+  });
+  assert.equal(client.hasSession(), true);
+  assert.equal(client.hasJwxtSession(), false);
+  assert.equal(client.hasHostCookies('jw.jnu.edu.cn'), false);
+  assert.equal(client.hasHostCookies('jw.jnu.edu.cn', { exactHost: false }), true);
+
+  const exactClient = new JwxtClient({
+    state: { cookies: [CAS_COOKIE, STALE_JWXT_COOKIE] },
+    fetchImpl: async () => new Response('{}', { status: 200 }),
+    persist: false
+  });
+  assert.equal(exactClient.hasJwxtSession(), true);
+});
+
+test('withClient exchanges CAS ticket proactively even with wildcard .jnu.edu.cn cookies', async () => {
+  const prevBackend = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+  const calls = [];
+
+  const fetchImpl = async (url, init = {}) => {
+    const parsed = new URL(url);
+    const cookie = String(init.headers?.Cookie ?? '');
+    calls.push({ method: init.method ?? 'GET', href: parsed.href, pathname: parsed.pathname, cookie });
+
+    if (parsed.origin === 'https://jw.jnu.edu.cn' && parsed.pathname === '/jwapp/sys/wdkb/*default/index.do') {
+      if (parsed.searchParams.get('ticket') === 'ST-jwxt-1') {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: 'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do',
+            'set-cookie': 'JSESSIONID=fresh-jwxt; Path=/; HttpOnly'
+          }
+        });
+      }
+      if (cookie.includes('JSESSIONID=fresh-jwxt')) {
+        return new Response('<html>wdkb app</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fjwapp%2Fsys%2Fwdkb%2F*default%2Findex.do'
+        }
+      });
+    }
+
+    if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
+      assert.match(cookie, /CASTGC=TGT-jwxt-mock/);
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: 'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do?ticket=ST-jwxt-1'
+        }
+      });
+    }
+
+    if (parsed.pathname === `/jwapp/sys/funauthapp/api/changeAppRole/wdkb/${STUDENT_ROLE_ID}.do`) {
+      assert.match(cookie, /JSESSIONID=fresh-jwxt/);
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+
+    if (parsed.pathname === '/jwapp/sys/wdkb/modules/jshkcb/dqzc.do') {
+      assert.match(cookie, /JSESSIONID=fresh-jwxt/);
+      return new Response(JSON.stringify({ code: '0', datas: { dqzc: { rows: [{ ZC: '9', XQJ: '2' }] } } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+
+    return new Response('missing', { status: 404 });
+  };
+
+  try {
+    const result = await withClient(
+      (client) => client.postForm('/jwapp/sys/wdkb/modules/jshkcb/dqzc.do', {}, { skipCaptureGuard: true }),
+      {
+        apps: ['wdkb'],
+        state: { cookies: [CAS_COOKIE, WILDCARD_COOKIE] },
+        fetchImpl,
+        browserSsoImpl: null,
+        persist: false
+      }
+    );
+    assert.equal(result.dqzc.rows[0].ZC, '9');
+    assert.equal(calls[0].pathname, '/jwapp/sys/wdkb/*default/index.do');
+    assert.ok(calls.some((c) => c.pathname === '/cas/login'));
+  } finally {
+    if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
+  }
+});
+
+test('withClient throws LOGIN_REQUIRED immediately when proactive CAS exchange fails without touching changeAppRole', async () => {
+  const prevBackend = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+  const calls = [];
+
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    calls.push(parsed.pathname);
+    if (parsed.origin === 'https://jw.jnu.edu.cn') {
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fjwapp%2Fsys%2Fwdkb%2F*default%2Findex.do' }
+      });
+    }
+    if (parsed.origin === 'https://icas.jnu.edu.cn') {
+      return new Response('<form action="/cas/login"><input type="password"></form>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' }
+      });
+    }
+    return new Response('missing', { status: 404 });
+  };
+
+  try {
+    await assert.rejects(
+      () => withClient(
+        () => assert.fail('operation should not run when CAS exchange fails'),
+        {
+          apps: ['wdkb'],
+          state: { cookies: [CAS_COOKIE] },
+          fetchImpl,
+          browserSsoImpl: null,
+          persist: false
+        }
+      ),
+      (err) => err.code === 'LOGIN_REQUIRED' && err.details?.reason === 'cas-login-required'
+    );
+    assert.equal(calls.some((p) => p.includes('changeAppRole')), false);
+  } finally {
+    if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
+  }
+});
+
+test('withClient falls back to browserSsoImpl when pure HTTP JWXT entry points return static SPA HTML', async () => {
+  const prevBackend = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+  let browserCalls = 0;
+
+  const fetchImpl = async (url, init = {}) => {
+    const parsed = new URL(url);
+    const cookie = String(init.headers?.Cookie ?? '');
+    if (parsed.pathname === '/jwapp/sys/wdkb/*default/index.do' || parsed.pathname === '/new/index.html') {
+      return new Response('<html><body><div id="app">SPA</div></body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' }
+      });
+    }
+    if (parsed.pathname === `/jwapp/sys/funauthapp/api/changeAppRole/wdkb/${STUDENT_ROLE_ID}.do`) {
+      assert.match(cookie, /JSESSIONID=browser-jwxt/);
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+    if (parsed.pathname === '/jwapp/sys/wdkb/modules/xskcb/xskcb.do') {
+      assert.match(cookie, /JSESSIONID=browser-jwxt/);
+      return new Response(JSON.stringify({ code: '0', datas: { xskcb: { rows: [] } } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+    return new Response('missing', { status: 404 });
+  };
+
+  try {
+    const result = await withClient(
+      (client) => client.postForm('/jwapp/sys/wdkb/modules/xskcb/xskcb.do', {}, { skipCaptureGuard: true }),
+      {
+        apps: ['wdkb'],
+        state: { cookies: [CAS_COOKIE] },
+        fetchImpl,
+        browserSsoImpl: async ({ service }) => {
+          browserCalls += 1;
+          assert.equal(service, 'jwxt');
+          return {
+            ok: true,
+            cookies: [
+              CAS_COOKIE,
+              { name: 'JSESSIONID', value: 'browser-jwxt', domain: 'jw.jnu.edu.cn', path: '/', expires: -1 }
+            ]
+          };
+        },
+        persist: false
+      }
+    );
+    assert.equal(browserCalls, 1);
+    assert.deepEqual(result.xskcb.rows, []);
+  } finally {
+    if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
+  }
+});
+
+test('JwxtClient performs one-shot reactive CAS retry on stale cookies across 302 (incl. 405 POST fallback), 401, CAS HTML, and JSON 401', async () => {
+  const prevBackend = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+
+  const runReactiveCase = async (staleFailureMode) => {
+    let roleCalls = 0;
+    let apiCalls = 0;
+    let casHits = 0;
+
+    const fetchImpl = async (url, init = {}) => {
+      const parsed = new URL(url);
+      const cookie = String(init.headers?.Cookie ?? '');
+      const hasFresh = cookie.includes('JSESSIONID=fresh-reactive');
+
+      if (parsed.pathname === `/jwapp/sys/funauthapp/api/changeAppRole/cjcx/${STUDENT_ROLE_ID}.do`) {
+        if ((init.method ?? 'GET') === 'GET') {
+          return new Response('Method Not Allowed', { status: 405 });
+        }
+        roleCalls += 1;
+        if (!hasFresh && staleFailureMode === 'role-302') {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: `https://icas.jnu.edu.cn/cas/login?service=${encodeURIComponent(parsed.origin + parsed.pathname)}`
+            }
+          });
+        }
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+
+      if (parsed.origin === 'https://jw.jnu.edu.cn' && parsed.pathname === '/jwapp/sys/cjcx/*default/index.do') {
+        if (parsed.searchParams.get('ticket') === 'ST-reactive') {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: 'https://jw.jnu.edu.cn/jwapp/sys/cjcx/*default/index.do',
+              'set-cookie': 'JSESSIONID=fresh-reactive; Path=/; HttpOnly'
+            }
+          });
+        }
+        if (hasFresh) {
+          return new Response('<html>cjcx</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+        }
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fjwapp%2Fsys%2Fcjcx%2F*default%2Findex.do'
+          }
+        });
+      }
+
+      if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
+        casHits += 1;
+        const service = parsed.searchParams.get('service') ?? '';
+        return new Response(null, {
+          status: 302,
+          headers: { location: `${service}?ticket=ST-reactive` }
+        });
+      }
+
+      if (parsed.pathname === '/jwapp/sys/cjcx/modules/cjcx/cxdqxnxqhsygxnxq.do') {
+        apiCalls += 1;
+        if (!hasFresh) {
+          if (staleFailureMode === 'api-401') {
+            return new Response('Unauthorized', { status: 401 });
+          }
+          if (staleFailureMode === 'api-cas-html') {
+            return new Response('<html><title>统一身份认证</title><form action="/cas/login"></form></html>', {
+              status: 200,
+              headers: { 'content-type': 'text/html' }
+            });
+          }
+          if (staleFailureMode === 'api-json-401') {
+            return new Response(JSON.stringify({ code: 401, message: '登录超时，请重新登录' }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            });
+          }
+        }
+        return new Response(JSON.stringify({
+          code: '0',
+          datas: { cxdqxnxqhsygxnxq: { rows: [{ XNXQDM: '2026-2027-1' }] } }
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+
+      return new Response('missing', { status: 404 });
+    };
+
+    const res = await withClient(
+      (client) => client.postForm('/jwapp/sys/cjcx/modules/cjcx/cxdqxnxqhsygxnxq.do', {}, { skipCaptureGuard: true }),
+      {
+        apps: ['cjcx'],
+        state: { cookies: [CAS_COOKIE, STALE_JWXT_COOKIE] },
+        fetchImpl,
+        browserSsoImpl: null,
+        persist: false
+      }
+    );
+    assert.equal(res.cxdqxnxqhsygxnxq.rows[0].XNXQDM, '2026-2027-1');
+    assert.ok(casHits >= 1);
+    assert.equal(roleCalls, 2);
+    assert.equal(apiCalls, staleFailureMode === 'role-302' ? 1 : 2);
+  };
+
+  try {
+    await runReactiveCase('role-302');
+    await runReactiveCase('api-401');
+    await runReactiveCase('api-cas-html');
+    await runReactiveCase('api-json-401');
+  } finally {
+    if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
+  }
+});
+
+test('resolveStudentId retries via JWXT_LOGIN_URL or browserSsoImpl while preserving /jwapp cookies when AMP userDesktopInfo is not logged in', async () => {
+  const prevBackend = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+
+  let browserCalls = 0;
+  const fetchImpl = async (url, init = {}) => {
+    const parsed = new URL(url);
+    const cookie = String(init.headers?.Cookie ?? '');
+
+    if (parsed.pathname === '/jwapp/sys/xjxxbg/*default/index.do') {
+      if (parsed.searchParams.get('ticket') === 'ST-jwapp') {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: 'https://jw.jnu.edu.cn/jwapp/sys/xjxxbg/*default/index.do',
+            'set-cookie': 'JSESSIONID=jwapp-ok; Path=/jwapp; HttpOnly'
+          }
+        });
+      }
+      if (cookie.includes('JSESSIONID=jwapp-ok')) {
+        return new Response('<html>xjxxbg</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fjwapp%2Fsys%2Fxjxxbg%2F*default%2Findex.do'
+        }
+      });
+    }
+
+    if (parsed.href === JWXT_LOGIN_URL) {
+      // Static AMP SPA shell with no HTTP 302 -> triggers browserSsoImpl fallback
+      return new Response('<html><body>AMP SPA</body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' }
+      });
+    }
+
+    if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://jw.jnu.edu.cn/jwapp/sys/xjxxbg/*default/index.do?ticket=ST-jwapp' }
+      });
+    }
+
+    if (parsed.pathname === `/jwapp/sys/funauthapp/api/changeAppRole/xjxxbg/${STUDENT_ROLE_ID}.do`) {
+      assert.match(cookie, /JSESSIONID=jwapp-ok/);
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+
+    if (parsed.pathname === '/jsonp/userDesktopInfo.json') {
+      if (cookie.includes('MOD_AMP_AUTH=amp-browser-ok')) {
+        return new Response(JSON.stringify({ hasLogin: true, userId: '23000001', userName: '张三' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      return new Response(JSON.stringify({ hasLogin: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+
+    if (parsed.pathname === '/jsonp/getCurrentLocale.json') {
+      return new Response(JSON.stringify({ hasLogin: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+
+    if (parsed.pathname === '/jwapp/sys/xjxxbg/modules/xsxxbgsq/cxxsjbxx.do') {
+      assert.match(cookie, /JSESSIONID=jwapp-ok/);
+      assert.equal(new URLSearchParams(init.body).get('XH'), '23000001');
+      return new Response(JSON.stringify({
+        code: '0',
+        datas: {
+          cxxsjbxx: {
+            rows: [{ XH: '23000001', XM: '张三', ZYDM_DISPLAY: '计算机科学与技术' }]
+          }
+        }
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+
+    return new Response('missing', { status: 404 });
+  };
+
+  try {
+    const profileRes = await withClient(
+      (client) => viewProfile(client),
+      {
+        apps: ['xjxxbg'],
+        state: { cookies: [CAS_COOKIE] },
+        fetchImpl,
+        browserSsoImpl: async ({ state }) => {
+          browserCalls += 1;
+          return {
+            ok: true,
+            cookies: [
+              ...state.cookies,
+              { name: 'MOD_AMP_AUTH', value: 'amp-browser-ok', domain: '.jnu.edu.cn', path: '/', expires: -1 }
+            ]
+          };
+        },
+        persist: false
+      }
+    );
+    assert.equal(browserCalls, 1);
+    assert.equal(profileRes.profile.studentNumber, '23000001');
+    assert.equal(profileRes.profile.major, '计算机科学与技术');
+
+    // Direct resolveStudentId failure without CAS still throws LOGIN_REQUIRED cleanly
+    const noCasClient = new JwxtClient({
+      state: { cookies: [STALE_JWXT_COOKIE] },
+      fetchImpl: async () => new Response(JSON.stringify({ hasLogin: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      }),
+      browserSsoImpl: null,
+      persist: false
+    });
+    await assert.rejects(() => resolveStudentId(noCasClient), { code: 'LOGIN_REQUIRED' });
+  } finally {
+    if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
+  }
+});
+
+test('exam deferred switches role to studentWdksapApp and back to hksq when windowConfig.upstreamTerm is absent', async () => {
+  const prevBackend = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+  const paths = [];
+
+  const client = new JwxtClient({
+    state: { cookies: [STALE_JWXT_COOKIE] },
+    browserSsoImpl: null,
+    persist: false,
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      paths.push(parsed.pathname);
+      if (parsed.pathname.includes('/changeAppRole/')) {
+        return new Response(JSON.stringify({ success: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (parsed.pathname.endsWith('/cxcs.do')) {
+        return new Response(JSON.stringify({ code: '0', datas: { cxcs: { rows: [{ SFQY: '1', CSSM: '' }] } } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      if (parsed.pathname.endsWith('/dqxnxq.do')) {
+        return new Response(JSON.stringify({ code: '0', datas: { dqxnxq: { rows: [{ DM: '2026-2027-1' }] } } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      if (parsed.pathname === '/jsonp/userDesktopInfo.json') {
+        return new Response(JSON.stringify({ hasLogin: true, userId: '23000001' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      if (parsed.pathname.endsWith('/hksqcx.do')) {
+        return new Response(JSON.stringify({ code: '0', datas: { hksqcx: { totalSize: 0, rows: [] } } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      return new Response('missing', { status: 404 });
+    }
+  });
+
+  try {
+    const res = await listDeferredExams(client);
+    assert.equal(res.term, '2026-1');
+    assert.deepEqual(paths, [
+      '/jwapp/sys/hksq/modules/hksq/cxcs.do',
+      `/jwapp/sys/funauthapp/api/changeAppRole/studentWdksapApp/${STUDENT_ROLE_ID}.do`,
+      '/jwapp/sys/studentWdksapApp/modules/wdksap/dqxnxq.do',
+      `/jwapp/sys/funauthapp/api/changeAppRole/hksq/${STUDENT_ROLE_ID}.do`,
+      '/jsonp/userDesktopInfo.json',
+      '/jwapp/sys/hksq/modules/hksq/hksqcx.do'
+    ]);
+  } finally {
+    if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
+  }
+});
+
+test('uncaptured grade credits and completion courses fail closed without CAS/role network calls even when CASTGC is saved', async () => {
+  const tempHome = mkdtempSync(join(tmpdir(), 'jnu-cli-jwxt-sso-'));
+  const prevHome = process.env.JNU_CLI_HOME;
+  const prevBackend = process.env.JNU_BACKEND;
+  const prevFetch = globalThis.fetch;
+  let fetchCalls = 0;
+
+  process.env.JNU_CLI_HOME = tempHome;
+  delete process.env.JNU_BACKEND;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    throw new Error('uncaptured command must not touch network');
+  };
+
+  try {
+    await saveState({ cookies: [CAS_COOKIE] });
+
+    for (const args of [['grade', 'credits'], ['completion', 'courses']]) {
+      let output = '';
+      const stdout = new Writable({
+        write(chunk, _enc, cb) {
+          output += chunk.toString();
+          cb();
+        }
+      });
+      const code = await run(args, { stdout });
+      const body = JSON.parse(output);
+      assert.equal(code, exitCodeFor('UPSTREAM_NOT_CAPTURED'));
+      assert.equal(body.ok, false);
+      assert.equal(body.error.code, 'UPSTREAM_NOT_CAPTURED');
+    }
+    assert.equal(fetchCalls, 0);
+  } finally {
+    process.exitCode = 0;
+    globalThis.fetch = prevFetch;
+    if (prevHome === undefined) delete process.env.JNU_CLI_HOME;
+    else process.env.JNU_CLI_HOME = prevHome;
+    if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
+    rmSync(tempHome, { recursive: true, force: true });
+  }
+});

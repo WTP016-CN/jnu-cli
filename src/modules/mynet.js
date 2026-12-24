@@ -20,19 +20,28 @@ export const MYNET_SERVICERECORD_REFERER = `${MYNET_URL}/app/modules/customer/se
 export const MYNET_RENEW_PATH = '/app/customer/servicerecord/renew';
 export const MYNET_RENEW_SAVE_ORDER_PATH = '/app/customer/servicerecord/renewSaveOrder';
 
-const LOGIN_HINT = 'Run `jnu-cli auth refresh --service mynet` or `jnu-cli auth login --service mynet` (or `jnu-cli auth login`) to sign in first.';
+const LOGIN_HINT =
+  'Run `jnu-cli auth refresh` or `jnu-cli auth login` first (if mynet.jnu.edu.cn still requires interactive login, run `jnu-cli auth login --service mynet`).';
 
-async function completeMynetShiroLogin({ requestJson, exchange }) {
+function isMynetAuthExpiredJson(payload) {
+  if (!payload || typeof payload !== 'object' || payload.code === 0) return false;
+  const msg = String(payload.msg ?? '');
+  return payload.code === 401 || /登录|认证|login|unauth/i.test(msg);
+}
+
+async function completeMynetShiroLogin({ requestJson, exchange, viaBrowser }) {
+  if (viaBrowser === true) return;
   let pathname = '';
   try {
     pathname = new URL(exchange?.finalUrl ?? '').pathname;
   } catch {
     pathname = '';
   }
-  if (!pathname.endsWith('/app/login')) return;
+  if (!pathname.replace(/\/+$/, '').endsWith('/app/login')) return;
   const res = await requestJson('POST', MYNET_SYS_LOGIN_PATH, {
     referer: MYNET_LOGIN_URL,
     origin: MYNET_URL,
+    retryOnCas: false,
     form: {
       username: '',
       password: '',
@@ -53,7 +62,7 @@ function checkMynetEnvelope(payload, endpoint) {
   }
   if (payload.code !== 0) {
     const msg = String(payload.msg ?? '');
-    if (payload.code === 401 || /登录|认证|login|unauth/i.test(msg)) {
+    if (isMynetAuthExpiredJson(payload)) {
       throw new CliError('LOGIN_REQUIRED', msg || 'mynet.jnu.edu.cn login required.', {
         hint: LOGIN_HINT
       });
@@ -69,7 +78,7 @@ function findInternetRecord(listPayload) {
   return list.find((item) => item?.serviceType === 'internet') ?? list[0] ?? null;
 }
 
-export async function getMynetStatus({ raw = false, state, fetchImpl, persist } = {}) {
+export async function getMynetStatus({ raw = false, state, fetchImpl, browserSsoImpl, persist } = {}) {
   let listPayload;
   let netTypePayload = null;
 
@@ -85,13 +94,17 @@ export async function getMynetStatus({ raw = false, state, fetchImpl, persist } 
   } else {
     ({ listPayload, netTypePayload } = await withServiceSession(
       {
+        service: 'mynet',
         host: 'mynet.jnu.edu.cn',
         entryUrl: MYNET_URL,
         paceKey: 'mynet',
         loginHint: LOGIN_HINT,
+        emptyBodyMeansAuthExpired: true,
+        isAuthExpiredJson: isMynetAuthExpiredJson,
         afterCasExchange: completeMynetShiroLogin,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       async ({ requestJson }) => {
@@ -166,6 +179,7 @@ export async function createMynetPayment({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist
 } = {}) {
   if (amount !== undefined) {
@@ -193,13 +207,17 @@ export async function createMynetPayment({
     } else {
       quotePayload = await withServiceSession(
         {
+          service: 'mynet',
           host: 'mynet.jnu.edu.cn',
           entryUrl: MYNET_URL,
           paceKey: 'mynet',
           loginHint: LOGIN_HINT,
+          emptyBodyMeansAuthExpired: true,
+          isAuthExpiredJson: isMynetAuthExpiredJson,
           afterCasExchange: completeMynetShiroLogin,
           state,
           fetchImpl,
+          browserSsoImpl,
           persist
         },
         ({ requestJson }) => requestRenewQuote(requestJson, duration)
@@ -232,13 +250,17 @@ export async function createMynetPayment({
   } else {
     ({ quotePayload, saveOrderPayload } = await withServiceSession(
       {
+        service: 'mynet',
         host: 'mynet.jnu.edu.cn',
         entryUrl: MYNET_URL,
         paceKey: 'mynet',
         loginHint: LOGIN_HINT,
+        emptyBodyMeansAuthExpired: true,
+        isAuthExpiredJson: isMynetAuthExpiredJson,
         afterCasExchange: completeMynetShiroLogin,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       async ({ requestJson }) => {

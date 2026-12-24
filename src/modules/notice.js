@@ -20,7 +20,7 @@ export const NOTICE_HOST = 'www.jnu.edu.cn';
 export { NOTICE_DEPARTMENTS, NOTICE_LIST_URL };
 
 const LOGIN_HINT =
-  'Run `jnu-cli auth login --service notice` (or `jnu-cli auth login` if your icas.jnu.edu.cn session expired) and retry.';
+  'Run `jnu-cli auth refresh` or `jnu-cli auth login` first (if www.jnu.edu.cn still requires interactive login, run `jnu-cli auth login --service notice`).';
 
 export async function listNotices({
   department,
@@ -30,6 +30,7 @@ export async function listNotices({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist = true
 } = {}) {
   const matchedDepartment = department ? resolveNoticeDepartment(department) : null;
@@ -43,8 +44,9 @@ export async function listNotices({
   let sourceUrl = targetUrl;
   let usedDepartmentRoute = Boolean(matchedDepartment);
   let usedServerPaging = true;
+  const useMock = isMockMode() && !fetchImpl;
 
-  if (isMockMode()) {
+  if (useMock) {
     const loaded = await loadMockNoticeList(targetPath, targetUrl);
     html = loaded.html;
     sourceUrl = loaded.sourceUrl;
@@ -55,6 +57,7 @@ export async function listNotices({
   } else {
     const fetched = await withServiceSession(
       {
+        service: 'notice',
         host: NOTICE_HOST,
         entryUrl: NOTICE_LIST_URL,
         paceKey: 'portal',
@@ -64,6 +67,7 @@ export async function listNotices({
         emptyBodyMeansAuthExpired: true,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       ({ requestHtml }) => requestHtml(targetUrl, { referer: NOTICE_LIST_URL })
@@ -74,7 +78,7 @@ export async function listNotices({
 
   const parsed = parseNoticeListPage(html, { baseUrl: sourceUrl });
   if (
-    !isMockMode()
+    !useMock
     && parsed.notices.length === 0
     && !parsed.pagination
     && !/xnReportContent|wp_news_w|webplus-list/i.test(html)
@@ -122,6 +126,7 @@ export async function viewNotice({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist = true
 } = {}) {
   const target = resolveNoticeDetailTarget({ id, url });
@@ -129,7 +134,7 @@ export async function viewNotice({
   let html;
   let sourceUrl = target.fetchUrl;
 
-  if (isMockMode()) {
+  if (isMockMode() && !fetchImpl) {
     const rawEntry = await readMockRoute(`PORTAL GET ${target.pathname}`, {
       loginHint: LOGIN_HINT
     });
@@ -137,6 +142,7 @@ export async function viewNotice({
   } else {
     const fetched = await withServiceSession(
       {
+        service: 'notice',
         host: NOTICE_HOST,
         entryUrl: NOTICE_LIST_URL,
         paceKey: 'portal',
@@ -146,6 +152,7 @@ export async function viewNotice({
         emptyBodyMeansAuthExpired: true,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       ({ requestHtml }) => requestHtml(target.fetchUrl, { referer: NOTICE_LIST_URL })
@@ -178,6 +185,7 @@ export async function downloadNoticeAttachment({
   out,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist = true
 } = {}) {
   const outText = out === undefined || out === null ? '' : String(out).trim();
@@ -261,6 +269,7 @@ export async function downloadNoticeAttachment({
   } else {
     downloaded = await withServiceSession(
       {
+        service: 'notice',
         host: NOTICE_HOST,
         entryUrl: NOTICE_LIST_URL,
         paceKey: 'portal',
@@ -270,6 +279,7 @@ export async function downloadNoticeAttachment({
         emptyBodyMeansAuthExpired: true,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       async ({ requestHtml, requestBinary }) => {

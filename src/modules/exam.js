@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
 import { invalidArgument, upstreamChanged } from '../lib/errors.js';
-import { JWXT_ORIGIN, resolveStudentId } from '../lib/jwxt.js';
+import { JWXT_ORIGIN, ensureJwxtRole, resolveStudentId } from '../lib/jwxt.js';
 import {
   extractJnuExamWeeks,
   matchExamWeekType,
@@ -107,9 +107,22 @@ export async function listDeferredExams(client, { term: termOption, limit = 20, 
   const windowConfig = parseJnuDeferredConfig(configRow);
 
   const requestedTerm = normalizeTerm(termOption);
-  const upstreamTerm = requestedTerm === 'current'
-    ? (windowConfig.upstreamTerm ?? await fetchCurrentTermForExams(client))
-    : toUpstreamTerm(requestedTerm);
+  let upstreamTerm;
+  if (requestedTerm === 'current') {
+    if (windowConfig.upstreamTerm) {
+      upstreamTerm = windowConfig.upstreamTerm;
+    } else {
+      if (process.env.JNU_BACKEND !== 'mock' && client.hasSession()) {
+        await ensureJwxtRole(client, [APP_NAME]);
+      }
+      upstreamTerm = await fetchCurrentTermForExams(client);
+      if (process.env.JNU_BACKEND !== 'mock' && client.hasSession()) {
+        await ensureJwxtRole(client, [HKSQ_APP]);
+      }
+    }
+  } else {
+    upstreamTerm = toUpstreamTerm(requestedTerm);
+  }
   const displayTerm = toDisplayTerm(upstreamTerm);
 
   const studentId = await resolveStudentId(client);

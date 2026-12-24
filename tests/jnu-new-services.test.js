@@ -264,15 +264,25 @@ test('CLI contract: duty, jwxk, ehall, mynet, auth --service, and logged-out che
 
   const rounds = await invoke(['jwxk', 'rounds']);
   assert.equal(rounds.code, 0);
-  assert.equal(rounds.body.data.rounds[0].roundId, 'JWXK-2026-1-01');
+  assert.equal(rounds.body.data.count, 3);
+  assert.equal(rounds.body.data.rounds[0].roundId, 'MOCK-ROUND-MAIN-02');
+  assert.equal(rounds.body.data.student.campusName, '番禺校区');
 
   const selected = await invoke(['jwxk', 'selected']);
   assert.equal(selected.code, 0);
+  assert.equal(selected.body.data.roundId, 'MOCK-ROUND-MAIN-02');
   assert.equal(selected.body.data.courses[0].courseCode, 'DCS201');
+  assert.equal(selected.body.data.creditSummary.selectedCredits, 18);
 
   const courses = await invoke(['jwxk', 'courses', '--campus', '番禺']);
   assert.equal(courses.code, 0);
-  assert.equal(courses.body.data.count, 1);
+  assert.equal(courses.body.data.courseListType, 'TJKC');
+  assert.equal(courses.body.data.count, 2);
+
+  const classDetail = await invoke(['jwxk', 'detail', '--class-id', '2627200001']);
+  assert.equal(classDetail.code, 0);
+  assert.equal(classDetail.body.data.detail.courseCode, 'DCS201');
+  assert.equal(classDetail.body.data.detail.limits.length, 2);
 
   const services = await invoke(['ehall', 'services', '--search', '场地']);
   assert.equal(services.code, 0);
@@ -339,6 +349,9 @@ test('CLI contract: duty, jwxk, ehall, mynet, auth --service, and logged-out che
     ['notice', 'list'],
     ['duty', 'list'],
     ['jwxk', 'rounds'],
+    ['jwxk', 'selected'],
+    ['jwxk', 'courses'],
+    ['jwxk', 'detail', '--class-id', '2627200001'],
     ['ehall', 'services'],
     ['mynet', 'status'],
     ['webvpn', 'status'],
@@ -511,6 +524,66 @@ test('ehall services replays POST /taskcenter/api/me/apps via direct CAS exchang
       }),
       (err) => err.code === 'UPSTREAM_ERROR' && err.message.includes('backend busy')
     );
+
+    // Stale JSESSIONID + valid CASTGC + HTTP 200 {success:false, errno:401} -> triggers auto CAS exchange & retry.
+    const ehallRetryCalls = [];
+    const recoveredEhall = await listEhallServices({
+      state: {
+        cookies: [
+          { name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 },
+          { name: 'JSESSIONID', value: 'ehall-stale', domain: 'ehall.jnu.edu.cn', path: '/', expires: -1 }
+        ]
+      },
+      fetchImpl: async (url, init = {}) => {
+        const parsed = new URL(url);
+        const cookie = String(init.headers?.Cookie ?? '');
+        ehallRetryCalls.push(parsed.href);
+        if (parsed.origin === 'https://ehall.jnu.edu.cn' && parsed.pathname === '/taskcenter/api/me/apps') {
+          if (!cookie.includes('JSESSIONID=ehall-fresh')) {
+            return new Response(JSON.stringify({ success: false, errno: 401, error: 'Unauthorized' }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            });
+          }
+          return new Response(JSON.stringify({
+            success: true,
+            errno: 0,
+            entities: [{
+              id: 'app-1',
+              code: 'PYXQXCDYY',
+              name: '番禺校区场地预约',
+              uri: 'https://ehall.jnu.edu.cn/infoplus/form/PYXQXCDYY/start',
+              visible: true,
+              ready: true,
+              release: true
+            }]
+          }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        if (parsed.origin === 'https://ehall.jnu.edu.cn' && parsed.pathname === '/taskcenter/workflow/index') {
+          if (parsed.searchParams.get('ticket') === 'ST-ehall-retry') {
+            return new Response('<html>ehall</html>', {
+              status: 200,
+              headers: { 'content-type': 'text/html', 'set-cookie': 'JSESSIONID=ehall-fresh; Path=/; HttpOnly' }
+            });
+          }
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fehall.jnu.edu.cn%2Ftaskcenter%2Fworkflow%2Findex' }
+          });
+        }
+        if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'https://ehall.jnu.edu.cn/taskcenter/workflow/index?ticket=ST-ehall-retry' }
+          });
+        }
+        return new Response('missing', { status: 404 });
+      },
+      persist: false
+    });
+    assert.equal(recoveredEhall.count, 1);
+    assert.equal(recoveredEhall.services[0].code, 'PYXQXCDYY');
+    assert.equal(ehallRetryCalls.filter((u) => u.includes('icas.jnu.edu.cn')).length, 1);
   } finally {
     if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;
   }
@@ -721,6 +794,84 @@ test('webvpn status & resources replay captured endpoints via direct CAS exchang
       }),
       (err) => err.code === 'RATE_LIMITED'
     );
+
+    // Stale webvpn cookie + valid CASTGC + HTTP 200 {username:''} on /user/info and {code:401} on /user/portal_groups -> auto CAS retry succeeds.
+    const makeWebvpnRetryFetch = () => async (url, init = {}) => {
+      const parsed = new URL(url);
+      const cookie = String(init.headers?.Cookie ?? '');
+      const fresh = cookie.includes('wengine_vpn_ticketwebvpn_jnu_edu_cn=webvpn-fresh');
+      if (parsed.origin === 'https://webvpn.jnu.edu.cn' && parsed.pathname === '/') {
+        if (parsed.searchParams.get('ticket') === 'ST-webvpn-retry') {
+          return new Response('<html>webvpn</html>', {
+            status: 200,
+            headers: {
+              'content-type': 'text/html',
+              'set-cookie': 'wengine_vpn_ticketwebvpn_jnu_edu_cn=webvpn-fresh; Path=/; HttpOnly'
+            }
+          });
+        }
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fwebvpn.jnu.edu.cn%2F' }
+        });
+      }
+      if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://webvpn.jnu.edu.cn/?ticket=ST-webvpn-retry' }
+        });
+      }
+      if (parsed.pathname === '/user/info') {
+        return new Response(JSON.stringify(fresh ? { username: '2026000001', userType: 'out' } : { username: '' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      if (parsed.pathname === '/config') {
+        return new Response(JSON.stringify({ data: { title: '电子资源远程访问系统' }, success: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      if (parsed.pathname === '/user/portal_groups') {
+        if (!fresh) {
+          return new Response(JSON.stringify({ success: false, code: 401, message: 'unauthorized' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          });
+        }
+        return new Response(JSON.stringify({
+          data: [{
+            group: { id: 3, group_name: '图书馆', type: 'common' },
+            resource: [{ id: 4, group_id: 3, resource_type: 'vpn', name: '图书馆首页', detail: 'lib.jnu.edu.cn', url: 'https://lib.jnu.edu.cn/', redirect: '/https/abc/' }]
+          }],
+          noAllAccess: false
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('missing', { status: 404 });
+    };
+
+    const staleWebvpnState = {
+      cookies: [
+        { name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 },
+        { name: 'wengine_vpn_ticketwebvpn_jnu_edu_cn', value: 'webvpn-stale', domain: 'webvpn.jnu.edu.cn', path: '/', expires: -1 }
+      ]
+    };
+    const recoveredWebvpnStatus = await getWebvpnStatus({
+      state: staleWebvpnState,
+      fetchImpl: makeWebvpnRetryFetch(),
+      persist: false
+    });
+    assert.equal(recoveredWebvpnStatus.loggedIn, true);
+    assert.equal(recoveredWebvpnStatus.userType, 'out');
+
+    const recoveredWebvpnRes = await listWebvpnResources({
+      state: staleWebvpnState,
+      fetchImpl: makeWebvpnRetryFetch(),
+      persist: false
+    });
+    assert.equal(recoveredWebvpnRes.count, 1);
+    assert.equal(recoveredWebvpnRes.resources[0].name, '图书馆首页');
   } finally {
     if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;
   }
@@ -1571,6 +1722,88 @@ test('duty list and duty view real-mode replay handles auth4 CAS exchange, unit 
         persist: false
       }),
       (err) => err.code === 'RATE_LIMITED'
+    );
+
+    // 6. Stale PHPSESSID + valid CASTGC: viewDutyRoster recovers when /jqzb/ returns empty body (--unit) or when getUnits.php returns empty body & /jqzb/ redirects (--id).
+    const makeDutyRetryFetch = ({ emptyDirOnStale = false } = {}) => async (url, init = {}) => {
+      const parsed = new URL(url);
+      const cookie = String(init.headers?.Cookie ?? '');
+      const fresh = cookie.includes('PHPSESSID=duty-fresh');
+      if (parsed.origin === 'https://webapi4.jnu.edu.cn' && parsed.pathname === '/jqzb/') {
+        if (fresh) {
+          return new Response(dirHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+        }
+        if (emptyDirOnStale && cookie.includes('PHPSESSID=duty-stale')) {
+          return new Response('', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+        }
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://auth4.jnu.edu.cn/cas_auth/public/casLogin?verifyID=v1' }
+        });
+      }
+      if (parsed.origin === 'https://auth4.jnu.edu.cn') {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fauth4.jnu.edu.cn%2Fcas_auth%2Fpublic%2FcasLogin%3FverifyID%3Dv1' }
+        });
+      }
+      if (parsed.origin === 'https://icas.jnu.edu.cn') {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://webapi4.jnu.edu.cn/jnu_authentication/public/verify?verifyID=v2' }
+        });
+      }
+      if (parsed.origin === 'https://webapi4.jnu.edu.cn' && parsed.pathname === '/jnu_authentication/public/verify') {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: 'https://webapi4.jnu.edu.cn/jqzb/',
+            'set-cookie': 'PHPSESSID=duty-fresh; Path=/; HttpOnly'
+          }
+        });
+      }
+      if (parsed.origin === 'https://webapi4.jnu.edu.cn' && parsed.pathname === '/jqzb/getUnits.php') {
+        if (!fresh) {
+          return new Response('', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+        }
+        return new Response(unitHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+      }
+      return new Response('missing', { status: 404 });
+    };
+
+    const staleDutyState = {
+      cookies: [
+        { name: 'CASTGC', value: 'TGT-mock', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 },
+        { name: 'PHPSESSID', value: 'duty-stale', domain: 'webapi4.jnu.edu.cn', path: '/', expires: -1 }
+      ]
+    };
+    const recoveredByUnit = await viewDutyRoster({
+      unit: '图书馆',
+      state: staleDutyState,
+      fetchImpl: makeDutyRetryFetch({ emptyDirOnStale: true }),
+      persist: false
+    });
+    assert.equal(recoveredByUnit.unitId, '157');
+    assert.equal(recoveredByUnit.count, 2);
+
+    const recoveredById = await viewDutyRoster({
+      id: '157',
+      state: staleDutyState,
+      fetchImpl: makeDutyRetryFetch({ emptyDirOnStale: false }),
+      persist: false
+    });
+    assert.equal(recoveredById.unitId, '157');
+    assert.equal(recoveredById.count, 2);
+
+    // Without CASTGC, an expired session returning empty getUnits.php + 302 /jqzb/ must throw LOGIN_REQUIRED (not hasData:false).
+    await assert.rejects(
+      () => viewDutyRoster({
+        id: '157',
+        state: { cookies: [{ name: 'PHPSESSID', value: 'duty-stale', domain: 'webapi4.jnu.edu.cn', path: '/', expires: -1 }] },
+        fetchImpl: makeDutyRetryFetch({ emptyDirOnStale: false }),
+        persist: false
+      }),
+      (err) => err.code === 'LOGIN_REQUIRED'
     );
   } finally {
     if (prevEnv !== undefined) process.env.JNU_BACKEND = prevEnv;

@@ -16,7 +16,12 @@ export const FEE_PAID_URL = `${FEE_ORIGIN}/fee/PayRecord.html`;
 export const FEE_ORDER_URL = `${FEE_ORIGIN}/fee/OrderRecord.html`;
 
 const FEE_BASE_URL = (process.env.JNU_PAY_BASE_URL || `${FEE_ORIGIN}/fee`).replace(/\/+$/, '');
-const FEE_LOGIN_HINT = 'Run `jnu-cli auth refresh --service fee` or `jnu-cli auth login --service fee` to sign in to cw.jnu.edu.cn first.';
+const FEE_LOGIN_HINT =
+  'Run `jnu-cli auth refresh` or `jnu-cli auth login` first (if cw.jnu.edu.cn still requires interactive login, run `jnu-cli auth login --service fee`).';
+
+function isFeeAuthExpiredJson(payload, { pathname } = {}) {
+  return Boolean(pathname && /\/passport\/islogined$/i.test(pathname) && payload === false);
+}
 
 async function ensureFeeSession(requestJson, referer) {
   const loggedIn = await requestJson(
@@ -42,6 +47,7 @@ export async function listUnpaidFees({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist
 } = {}) {
   const showPaid = includePaid ? 'true' : 'false';
@@ -54,13 +60,16 @@ export async function listUnpaidFees({
   } else {
     payload = await withServiceSession(
       {
+        service: 'fee',
         host: 'cw.jnu.edu.cn',
         entryUrl: FEE_ENTRY_URL,
         paceKey: 'fee',
         loginHint: FEE_LOGIN_HINT,
         emptyBodyMeansAuthExpired: true,
+        isAuthExpiredJson: isFeeAuthExpiredJson,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       async ({ requestJson }) => {
@@ -104,6 +113,7 @@ export async function listPaidFees({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist
 } = {}) {
   const useMock = isMockMode() && !fetchImpl;
@@ -118,13 +128,16 @@ export async function listPaidFees({
     const projectText = projectCode ? String(projectCode).trim() : '';
     payload = await withServiceSession(
       {
+        service: 'fee',
         host: 'cw.jnu.edu.cn',
         entryUrl: FEE_ENTRY_URL,
         paceKey: 'fee',
         loginHint: FEE_LOGIN_HINT,
         emptyBodyMeansAuthExpired: true,
+        isAuthExpiredJson: isFeeAuthExpiredJson,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       async ({ requestJson }) => {
@@ -206,6 +219,7 @@ export async function listFeeOrders({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist
 } = {}) {
   const useMock = isMockMode() && !fetchImpl;
@@ -218,13 +232,16 @@ export async function listFeeOrders({
   } else {
     payload = await withServiceSession(
       {
+        service: 'fee',
         host: 'cw.jnu.edu.cn',
         entryUrl: FEE_ENTRY_URL,
         paceKey: 'fee',
         loginHint: FEE_LOGIN_HINT,
         emptyBodyMeansAuthExpired: true,
+        isAuthExpiredJson: isFeeAuthExpiredJson,
         state,
         fetchImpl,
+        browserSsoImpl,
         persist
       },
       async ({ requestJson }) => {

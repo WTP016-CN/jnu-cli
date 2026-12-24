@@ -40,7 +40,7 @@ export const JWXK_MOCK_ROUTES = Object.freeze({
 });
 
 const LOGIN_HINT =
-  'Run `jnu-cli auth refresh --service jwxk` or `jnu-cli auth login --service jwxk` (or `jnu-cli auth login`) to sign in first.';
+  'Run `jnu-cli auth refresh` or `jnu-cli auth login` first (if jwxk.jnu.edu.cn still requires browser login, run `jnu-cli auth refresh --service jwxk` or `jnu-cli auth login --service jwxk`).';
 const AUTH_EXPIRED_MSG_PATTERN = /未登录|登录|token|过期|失效|认证|session|login|expired|unauth/i;
 const JWXK_AUTH_EXPIRED_KEY = Symbol('jwxkAuthExpired');
 const JWXK_PACE_MS = 500;
@@ -84,11 +84,14 @@ export function checkJwxkEnvelope(payload, endpoint) {
 export async function ensureJwxkSession(
   ctx,
   {
+    casExchange = null,
     casFinalUrl = null,
     forceRefresh = false,
     ignoreToken = null,
-    allowCasFallback = false,
-    getCasFinalUrl
+    allowCasFallback = true,
+    retryOnCas = true,
+    getCasExchange,
+    getBootstrappedSession
   } = {}
 ) {
   if (!forceRefresh) {
@@ -100,15 +103,18 @@ export async function ensureJwxkSession(
   }
 
   return bootstrapJwxkSession(ctx, {
+    casExchange,
     casFinalUrl,
     forceRefresh,
     ignoreToken,
     allowCasFallback,
-    getCasFinalUrl
+    retryOnCas,
+    getCasExchange,
+    getBootstrappedSession
   });
 }
 
-export async function listJwxkRounds({ raw = false, state, fetchImpl, persist } = {}) {
+export async function listJwxkRounds({ raw = false, state, fetchImpl, browserSsoImpl, persist } = {}) {
   if (isMockMode() && !fetchImpl) {
     const studentRes = await readMockRoute(JWXK_MOCK_ROUTES.student, { loginHint: LOGIN_HINT });
     checkJwxkEnvelope(studentRes, JWXK_MOCK_ROUTES.student);
@@ -122,7 +128,7 @@ export async function listJwxkRounds({ raw = false, state, fetchImpl, persist } 
     };
   }
 
-  return withJwxkSession({ state, fetchImpl, persist }, async (ctx, session) => {
+  return withJwxkSession({ state, fetchImpl, browserSsoImpl, persist }, async (ctx, session) => {
     const { studentRes, batchRes, rounds } = await fetchStudentAndRounds(ctx, session);
     return {
       entryUrl: JWXK_URL,
@@ -134,7 +140,7 @@ export async function listJwxkRounds({ raw = false, state, fetchImpl, persist } 
   });
 }
 
-export async function listSelectedCourses({ roundId, raw = false, state, fetchImpl, persist } = {}) {
+export async function listSelectedCourses({ roundId, raw = false, state, fetchImpl, browserSsoImpl, persist } = {}) {
   if (isMockMode() && !fetchImpl) {
     const studentRes = await readMockRoute(JWXK_MOCK_ROUTES.student, { loginHint: LOGIN_HINT });
     checkJwxkEnvelope(studentRes, JWXK_MOCK_ROUTES.student);
@@ -169,7 +175,7 @@ export async function listSelectedCourses({ roundId, raw = false, state, fetchIm
     };
   }
 
-  return withJwxkSession({ state, fetchImpl, persist }, async (ctx, session) => {
+  return withJwxkSession({ state, fetchImpl, browserSsoImpl, persist }, async (ctx, session) => {
     const { studentRes, rounds } = await fetchStudentAndRounds(ctx, session);
     const round = resolveTargetRound(rounds, roundId);
     const referer = roundReferer(round);
@@ -231,6 +237,7 @@ export async function listSelectableCourses({
   raw = false,
   state,
   fetchImpl,
+  browserSsoImpl,
   persist
 } = {}) {
   const typeText = type !== undefined && type !== null ? String(type).trim() : '';
@@ -283,7 +290,7 @@ export async function listSelectableCourses({
     });
   }
 
-  return withJwxkSession({ state, fetchImpl, persist }, async (ctx, session) => {
+  return withJwxkSession({ state, fetchImpl, browserSsoImpl, persist }, async (ctx, session) => {
     const { studentRes, rounds } = await fetchStudentAndRounds(ctx, session);
     const round = resolveTargetRound(rounds, roundId);
     const teachingClassType = explicitTab ?? pickDefaultTabType(round);
@@ -344,7 +351,7 @@ export async function listSelectableCourses({
   });
 }
 
-export async function getJwxkClassDetail({ roundId, classId, raw = false, state, fetchImpl, persist } = {}) {
+export async function getJwxkClassDetail({ roundId, classId, raw = false, state, fetchImpl, browserSsoImpl, persist } = {}) {
   const normalizedClassId = classId !== undefined && classId !== null ? String(classId).trim() : '';
   if (!normalizedClassId) {
     throw invalidArgument('--class-id is required.', {
@@ -375,7 +382,7 @@ export async function getJwxkClassDetail({ roundId, classId, raw = false, state,
     };
   }
 
-  return withJwxkSession({ state, fetchImpl, persist }, async (ctx, session) => {
+  return withJwxkSession({ state, fetchImpl, browserSsoImpl, persist }, async (ctx, session) => {
     let resolvedRoundId = requestedRoundId;
     let referer = JWXK_MAIN_REFERER;
     if (!resolvedRoundId) {
@@ -403,56 +410,85 @@ export async function getJwxkClassDetail({ roundId, classId, raw = false, state,
   });
 }
 
-async function withJwxkSession({ state, fetchImpl, persist }, operation) {
-  let lastCasFinalUrl = null;
+async function withJwxkSession({ state, fetchImpl, browserSsoImpl, persist }, operation) {
+  let lastCasExchange = null;
+  let bootstrappedFromCas = null;
   let activeSession = null;
   let sessionInitialized = false;
-  let bootstrapping = false;
+  let rejectedToken = null;
 
   return withServiceSession(
     {
       host: 'jwxk.jnu.edu.cn',
       entryUrl: JWXK_ENTRY_URL,
+      service: 'jwxk',
       paceKey: 'jwxk',
       paceMs: JWXK_PACE_MS,
       loginHint: LOGIN_HINT,
+      emptyBodyMeansAuthExpired: true,
       state,
       fetchImpl,
+      browserSsoImpl,
       persist,
       afterCasExchange: async (ctx) => {
-        lastCasFinalUrl = ctx.exchange?.finalUrl ?? null;
-        if (sessionInitialized && activeSession && !bootstrapping) {
-          bootstrapping = true;
-          try {
-            const refreshed = await bootstrapJwxkSession(ctx, {
-              casFinalUrl: lastCasFinalUrl,
-              forceRefresh: true,
-              ignoreToken: activeSession.token,
-              allowCasFallback: false,
-              getCasFinalUrl: () => lastCasFinalUrl
+        const viaBrowser = Boolean(ctx.viaBrowser ?? ctx.exchange?.viaBrowser);
+        lastCasExchange = {
+          finalUrl: ctx.exchange?.finalUrl ?? null,
+          finalHtml: ctx.exchange?.finalHtml ?? null,
+          redirectUrls: Array.isArray(ctx.exchange?.redirectUrls) ? ctx.exchange.redirectUrls : [],
+          viaBrowser
+        };
+
+        const ignoreToken = rejectedToken ?? (sessionInitialized && activeSession ? activeSession.token : null);
+        let refreshed = null;
+
+        if (viaBrowser) {
+          const browserToken = textOrNull(ctx.state?.jwxk?.token ?? ctx.exchange?.jwxk?.token);
+          const browserStudentCode = textOrNull(ctx.state?.jwxk?.studentCode ?? ctx.exchange?.jwxk?.studentCode);
+          if (browserToken && browserStudentCode && (!ignoreToken || browserToken !== ignoreToken)) {
+            ctx.updateState({
+              jwxk: {
+                token: browserToken,
+                studentCode: browserStudentCode,
+                savedAt: ctx.state?.jwxk?.savedAt ?? new Date().toISOString()
+              }
             });
-            activeSession.token = refreshed.token;
-            activeSession.studentCode = refreshed.studentCode;
-            activeSession.fromCache = false;
-          } catch (error) {
-            if (error instanceof CliError && (error.code === 'RATE_LIMITED' || error.code === 'NETWORK_ERROR')) {
-              throw error;
-            }
-          } finally {
-            bootstrapping = false;
+            refreshed = { token: browserToken, studentCode: browserStudentCode, fromCache: false };
           }
+        }
+
+        if (!refreshed) {
+          refreshed = await bootstrapJwxkSession(ctx, {
+            casExchange: lastCasExchange,
+            casFinalUrl: lastCasExchange.finalUrl,
+            forceRefresh: true,
+            ignoreToken,
+            allowCasFallback: false,
+            retryOnCas: false,
+            getCasExchange: () => lastCasExchange
+          });
+        }
+
+        bootstrappedFromCas = refreshed;
+        if (activeSession) {
+          activeSession.token = refreshed.token;
+          activeSession.studentCode = refreshed.studentCode;
+          activeSession.fromCache = false;
         }
       }
     },
     async (ctx) => {
-      bootstrapping = true;
-      try {
+      if (bootstrappedFromCas) {
+        activeSession = { ...bootstrappedFromCas };
+      } else {
         activeSession = await ensureJwxkSession(ctx, {
-          casFinalUrl: lastCasFinalUrl,
-          getCasFinalUrl: () => lastCasFinalUrl
+          casExchange: lastCasExchange,
+          casFinalUrl: lastCasExchange?.finalUrl ?? null,
+          forceRefresh: Boolean(lastCasExchange),
+          allowCasFallback: true,
+          getCasExchange: () => lastCasExchange,
+          getBootstrappedSession: () => bootstrappedFromCas
         });
-      } finally {
-        bootstrapping = false;
       }
       sessionInitialized = true;
 
@@ -460,15 +496,19 @@ async function withJwxkSession({ state, fetchImpl, persist }, operation) {
         return await operation(ctx, activeSession);
       } catch (error) {
         if (error?.[JWXK_AUTH_EXPIRED_KEY] === true && activeSession.fromCache) {
+          const staleToken = activeSession.token;
+          rejectedToken = staleToken;
+          bootstrappedFromCas = null;
           let refreshed;
-          bootstrapping = true;
           try {
             refreshed = await bootstrapJwxkSession(ctx, {
-              casFinalUrl: null,
+              casExchange: lastCasExchange,
+              casFinalUrl: lastCasExchange?.finalUrl ?? null,
               forceRefresh: true,
-              ignoreToken: activeSession.token,
+              ignoreToken: staleToken,
               allowCasFallback: true,
-              getCasFinalUrl: () => lastCasFinalUrl
+              getCasExchange: () => lastCasExchange,
+              getBootstrappedSession: () => bootstrappedFromCas
             });
           } catch (bootstrapError) {
             if (
@@ -483,7 +523,7 @@ async function withJwxkSession({ state, fetchImpl, persist }, operation) {
             }
             throw error;
           } finally {
-            bootstrapping = false;
+            rejectedToken = null;
           }
           activeSession.token = refreshed.token;
           activeSession.studentCode = refreshed.studentCode;
@@ -499,46 +539,94 @@ async function withJwxkSession({ state, fetchImpl, persist }, operation) {
 async function bootstrapJwxkSession(
   ctx,
   {
+    casExchange = null,
     casFinalUrl = null,
     forceRefresh = false,
     ignoreToken = null,
     allowCasFallback = false,
-    getCasFinalUrl
+    retryOnCas = true,
+    getCasExchange,
+    getBootstrappedSession
   } = {}
 ) {
   const { jar, requestHtml, requestJson, updateState, exchangeCas } = ctx;
+  const activeExchange = casExchange ?? (typeof getCasExchange === 'function' ? getCasExchange() : null);
+  const effectiveCasFinalUrl = casFinalUrl ?? activeExchange?.finalUrl ?? null;
 
-  let hints = forceRefresh
-    ? filterIgnoredToken(readUrlHints(casFinalUrl), ignoreToken)
-    : filterIgnoredToken(mergeHints(readUrlHints(casFinalUrl), readJwxkCookieHints(jar)), ignoreToken);
+  const isFreshSession = (session) =>
+    Boolean(session?.token && session?.studentCode && (!ignoreToken || session.token !== ignoreToken));
 
-  if (forceRefresh ? (!hints.number && (!hints.token || !hints.studentCode)) : ((!hints.token || !hints.studentCode) && !hints.number)) {
-    const htmlRes = await requestHtml('/', { referer: JWXK_ENTRY_URL });
-    const latestCasUrl = typeof getCasFinalUrl === 'function' ? getCasFinalUrl() : casFinalUrl;
-    hints = filterIgnoredToken(
-      mergeHints(
-        hints,
-        readUrlHints(latestCasUrl),
-        readUrlHints(htmlRes.url),
-        readJwxkCookieHints(jar),
-        readHtmlHints(htmlRes.html)
-      ),
-      ignoreToken
+  let hints = filterIgnoredToken(
+    mergeHints(
+      readUrlHints(effectiveCasFinalUrl),
+      readRedirectUrlHints(activeExchange?.redirectUrls),
+      readHtmlHints(activeExchange?.finalHtml),
+      readJwxkCookieHints(jar)
+    ),
+    ignoreToken
+  );
+
+  const hasEnoughHints = (h) => Boolean((h.token && h.studentCode) || h.number);
+
+  if (!hasEnoughHints(hints)) {
+    const htmlTarget = effectiveCasFinalUrl || '/';
+    const alreadyInspectedHtml = Boolean(
+      activeExchange?.finalHtml
+      && (!effectiveCasFinalUrl || effectiveCasFinalUrl === activeExchange.finalUrl)
     );
 
-    if ((!hints.token || !hints.studentCode) && !hints.number && allowCasFallback && typeof exchangeCas === 'function') {
-      const exchange = await exchangeCas();
+    if (!alreadyInspectedHtml) {
+      const htmlRes = await requestHtml(htmlTarget, {
+        referer: JWXK_ENTRY_URL,
+        retryOnCas
+      });
+      const casBootstrapped = typeof getBootstrappedSession === 'function' ? getBootstrappedSession() : null;
+      if (isFreshSession(casBootstrapped)) {
+        return { ...casBootstrapped, fromCache: false };
+      }
+      const latestExchange = typeof getCasExchange === 'function' ? getCasExchange() : activeExchange;
+      hints = filterIgnoredToken(
+        mergeHints(
+          hints,
+          readUrlHints(latestExchange?.finalUrl),
+          readRedirectUrlHints(latestExchange?.redirectUrls),
+          readHtmlHints(latestExchange?.finalHtml),
+          readUrlHints(htmlRes.url),
+          readJwxkCookieHints(jar),
+          readHtmlHints(htmlRes.html)
+        ),
+        ignoreToken
+      );
+    }
+
+    if (!hasEnoughHints(hints) && allowCasFallback && typeof exchangeCas === 'function') {
+      let exchange = await exchangeCas();
+      const casBootstrapped = typeof getBootstrappedSession === 'function' ? getBootstrappedSession() : null;
+      if (exchange?.ok && isFreshSession(casBootstrapped)) {
+        return { ...casBootstrapped, fromCache: false };
+      }
+      if (!exchange?.ok && exchange?.reason === 'already-exchanged') {
+        exchange = await exchangeCas({ preferBrowser: true });
+        const browserBootstrapped = typeof getBootstrappedSession === 'function' ? getBootstrappedSession() : null;
+        if (exchange?.ok && isFreshSession(browserBootstrapped)) {
+          return { ...browserBootstrapped, fromCache: false };
+        }
+      }
       if (exchange?.ok) {
+        const latestExchange = typeof getCasExchange === 'function' ? getCasExchange() : exchange;
         hints = filterIgnoredToken(
           mergeHints(
             hints,
-            readUrlHints(exchange.finalUrl),
+            readUrlHints(exchange.finalUrl ?? latestExchange?.finalUrl),
+            readRedirectUrlHints(exchange.redirectUrls ?? latestExchange?.redirectUrls),
+            readHtmlHints(exchange.finalHtml ?? latestExchange?.finalHtml),
             readJwxkCookieHints(jar)
           ),
           ignoreToken
         );
-        if ((!hints.token || !hints.studentCode) && !hints.number) {
-          const retryHtml = await requestHtml('/', { referer: JWXK_ENTRY_URL, retryOnCas: false });
+        if (!hasEnoughHints(hints) && !exchange.finalHtml) {
+          const retryTarget = exchange.finalUrl ?? latestExchange?.finalUrl ?? '/';
+          const retryHtml = await requestHtml(retryTarget, { referer: JWXK_ENTRY_URL, retryOnCas: false });
           hints = filterIgnoredToken(
             mergeHints(
               hints,
@@ -558,7 +646,8 @@ async function bootstrapJwxkSession(
   if (number && (!token || !studentCode)) {
     const registerPath = `${JWXK_REGISTER_PATH}?number=${encodeURIComponent(number)}`;
     const registerRes = await requestJson('GET', registerPath, {
-      referer: JWXK_ENTRY_URL
+      referer: effectiveCasFinalUrl || JWXK_ENTRY_URL,
+      retryOnCas
     });
     if (
       !registerRes
@@ -587,6 +676,13 @@ async function bootstrapJwxkSession(
   }
 
   if (!token || !studentCode || (ignoreToken && token === ignoreToken)) {
+    if (allowCasFallback && typeof exchangeCas === 'function') {
+      const browserExchange = await exchangeCas({ preferBrowser: true });
+      const browserBootstrapped = typeof getBootstrappedSession === 'function' ? getBootstrappedSession() : null;
+      if (browserExchange?.ok && isFreshSession(browserBootstrapped)) {
+        return { ...browserBootstrapped, fromCache: false };
+      }
+    }
     throw new CliError('LOGIN_REQUIRED', 'Unable to obtain jwxk.jnu.edu.cn session token and studentCode.', {
       hint: LOGIN_HINT
     });
@@ -756,6 +852,14 @@ function formatSelectableCoursesResult({
     courses: sliced,
     ...(raw ? { raw: sanitizeJwxkRaw(courseRes) } : {})
   };
+}
+
+function readRedirectUrlHints(redirectUrls) {
+  if (!Array.isArray(redirectUrls) || redirectUrls.length === 0) {
+    return { token: null, studentCode: null, number: null };
+  }
+  const hintsList = [...redirectUrls].reverse().map((url) => readUrlHints(url));
+  return mergeHints(...hintsList);
 }
 
 function readUrlHints(urlString) {
