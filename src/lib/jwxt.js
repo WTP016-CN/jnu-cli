@@ -50,6 +50,7 @@ export class JwxtClient {
 
   async ensureCasSession({
     redirectUrl = null,
+    requestMethod = null,
     apps = null,
     entryUrls = null,
     preferBrowser = false,
@@ -60,13 +61,20 @@ export class JwxtClient {
       return { attempted: false, ok: false, reason: 'no-cas-session' };
     }
 
+    const effectiveApps = Array.isArray(apps)
+      ? apps
+      : (Array.isArray(this._activeApps) ? this._activeApps : []);
+    const firstApp = effectiveApps.find((app) => typeof app === 'string' && app.trim())?.trim() || 'wdkb';
+    const browserEntryUrl = `${JWXT_ORIGIN}/jwapp/sys/${firstApp}/*default/index.do`;
+
     let lastHttpFailure = null;
     let attempted = false;
 
     if (!preferBrowser && (!this._casExchanged || allowAdditionalHttp)) {
       const candidates = buildJwxtCasCandidates({
         redirectUrl,
-        apps: apps ?? this._activeApps,
+        requestMethod,
+        apps: effectiveApps,
         entryUrls
       }).filter((candidate) => !this._triedCasUrls.has(candidate));
 
@@ -102,6 +110,7 @@ export class JwxtClient {
       attempted = true;
       const sso = await this.browserSsoImpl({
         service: 'jwxt',
+        entryUrl: browserEntryUrl,
         state: { ...(this.state ?? {}), cookies: this.jar.toJSON() },
         persist: false
       });
@@ -124,12 +133,18 @@ export class JwxtClient {
         attempted: true,
         ok: false,
         viaBrowser: true,
-        reason: sso?.reason ?? lastHttpFailure?.reason ?? 'browser-sso-failed'
+        reason: sso?.reason ?? lastHttpFailure?.reason ?? 'browser-sso-failed',
+        ...buildCasFailureDiagnostics(lastHttpFailure, sso)
       };
     }
 
     if (lastHttpFailure) {
-      return { attempted: true, ...lastHttpFailure, viaBrowser: false };
+      return {
+        attempted: true,
+        ...lastHttpFailure,
+        viaBrowser: false,
+        ...buildCasFailureDiagnostics(lastHttpFailure, null)
+      };
     }
     return {
       attempted,
@@ -251,6 +266,7 @@ export class JwxtClient {
     }
     const exchange = await this.ensureCasSession({
       redirectUrl,
+      requestMethod: method,
       apps: this._activeApps
     });
     if (!exchange.ok) {
@@ -273,13 +289,16 @@ export class JwxtClient {
       throw loginRequired('JWXT redirected to unified authentication.', {
         status: response.status,
         location: redactLocation(location),
-        ...(retry.exchange?.attempted ? { reason: retry.exchange.reason } : {})
+        ...formatExchangeFailureDetails(retry.exchange)
       });
     }
     if (response.status === 401) {
       const retry = await this._tryReactiveCasRetry(method, path, options);
       if (retry.retried) return retry.json;
-      throw loginRequired('JWXT rejected the saved session (HTTP 401).', retry.exchange?.attempted ? { reason: retry.exchange.reason } : undefined);
+      throw loginRequired(
+        'JWXT rejected the saved session (HTTP 401).',
+        retry.exchange?.attempted ? formatExchangeFailureDetails(retry.exchange) : undefined
+      );
     }
     if (response.status === 403) {
       throw new CliError('PERMISSION_DENIED', `JWXT returned HTTP 403 for ${url.pathname}.`, {
@@ -300,7 +319,10 @@ export class JwxtClient {
       if (isAuthHtmlResponse(text)) {
         const retry = await this._tryReactiveCasRetry(method, path, options);
         if (retry.retried) return retry.json;
-        throw loginRequired('JWXT returned the unified-auth login page.', retry.exchange?.attempted ? { reason: retry.exchange.reason } : undefined);
+        throw loginRequired(
+          'JWXT returned the unified-auth login page.',
+          retry.exchange?.attempted ? formatExchangeFailureDetails(retry.exchange) : undefined
+        );
       }
       throw upstreamChanged(`JWXT returned non-JSON content for ${url.pathname} (HTTP ${response.status}).`, {
         status: response.status,
@@ -326,7 +348,10 @@ export class JwxtClient {
       if (Number(json.code) === 401 || /未登录|登录超时|重新登录|token/i.test(message)) {
         const retry = await this._tryReactiveCasRetry(method, path, options);
         if (retry.retried) return retry.json;
-        throw loginRequired(`JWXT reported: ${message || `code ${json.code}`}`, retry.exchange?.attempted ? { reason: retry.exchange.reason } : undefined);
+        throw loginRequired(
+          `JWXT reported: ${message || `code ${json.code}`}`,
+          retry.exchange?.attempted ? formatExchangeFailureDetails(retry.exchange) : undefined
+        );
       }
       throw new CliError('UPSTREAM_ERROR', `JWXT returned code ${json.code} for ${url.pathname}: ${message || 'no message'}`, {
         hint: 'Verify the arguments (term format is YYYY-N, e.g. 2025-1 = 2025-2026 first semester). Retry at most once.',
@@ -411,9 +436,10 @@ export async function withClient(fn, { apps, skipBootstrap = false, state, fetch
       if (!client.hasJwxtSession() && hasCasSession(client.jar.cookies)) {
         const exchange = await client.ensureCasSession({ apps: effectiveApps });
         if (!exchange.ok) {
-          throw loginRequired('Failed to establish JWXT session via unified authentication.', {
-            reason: exchange.reason
-          });
+          throw loginRequired(
+            'Failed to establish JWXT session via unified authentication.',
+            formatExchangeFailureDetails(exchange)
+          );
         }
       }
       await ensureJwxtRole(client, effectiveApps);
@@ -430,13 +456,14 @@ export async function resolveStudentId(client) {
     throw loginRequired('No saved JNU session was found.');
   }
   let status = await client.loginStatus();
+  let lastExchange = null;
   if (!status?.loggedIn && process.env.JNU_BACKEND !== 'mock' && hasCasSession(client.jar.cookies)) {
-    const exchange = await client.ensureCasSession({
+    lastExchange = await client.ensureCasSession({
       entryUrls: [JWXT_LOGIN_URL],
       preserveHostCookies: client.hasJwxtSession() && client._casExchanged,
       allowAdditionalHttp: true
     });
-    if (exchange?.ok) {
+    if (lastExchange?.ok) {
       status = await client.loginStatus();
       if (status?.loggedIn && Array.isArray(client._activeApps) && client._activeApps.length > 0) {
         await ensureJwxtRole(client, client._activeApps, { _retriedCas: true });
@@ -444,7 +471,10 @@ export async function resolveStudentId(client) {
     }
   }
   if (!status?.loggedIn) {
-    throw loginRequired('JWXT session is not active.');
+    throw loginRequired(
+      'JWXT session is not active.',
+      lastExchange?.attempted ? formatExchangeFailureDetails(lastExchange) : undefined
+    );
   }
   if (!status?.userId) {
     throw upstreamChanged('userDesktopInfo.json did not return userId.');
@@ -488,7 +518,25 @@ function isAuthHtmlResponse(text) {
     || (typeof isLoginPageHtml === 'function' && isLoginPageHtml(text));
 }
 
-function buildJwxtCasCandidates({ redirectUrl = null, apps = null, entryUrls = null } = {}) {
+function isPostOnlyJwxtRedirect(urlString, requestMethod = null) {
+  if (!urlString) return false;
+  try {
+    const parsed = new URL(urlString);
+    const service = parsed.searchParams.get('service') ?? '';
+    const combined = `${parsed.pathname} ${service}`;
+    if (/\/changeAppRole\//i.test(combined)) return true;
+    if (requestMethod && String(requestMethod).toUpperCase() !== 'GET') {
+      if (/\.do(?:$|[?#])/i.test(service) && !/\/\*default\/index\.do/i.test(service)) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function buildJwxtCasCandidates({ redirectUrl = null, requestMethod = null, apps = null, entryUrls = null } = {}) {
   const candidates = [];
   const add = (candidate) => {
     if (!candidate) return;
@@ -509,21 +557,77 @@ function buildJwxtCasCandidates({ redirectUrl = null, apps = null, entryUrls = n
     return candidates;
   }
 
+  const effectiveApps = Array.isArray(apps) ? apps : [];
+  const firstApp = effectiveApps.find((app) => typeof app === 'string' && app.trim())?.trim() || null;
+  const appEntryUrl = `${JWXT_ORIGIN}/jwapp/sys/${firstApp || 'wdkb'}/*default/index.do`;
+
+  if (redirectUrl && isPostOnlyJwxtRedirect(redirectUrl, requestMethod)) {
+    add(appEntryUrl);
+    add(redirectUrl);
+    add(JWXT_LOGIN_URL);
+    return candidates;
+  }
+
   if (redirectUrl) {
     add(redirectUrl);
   }
 
-  const effectiveApps = Array.isArray(apps) ? apps : [];
-  const firstApp = effectiveApps.find((app) => typeof app === 'string' && app.trim());
   if (firstApp) {
-    add(`${JWXT_ORIGIN}/jwapp/sys/${firstApp.trim()}/*default/index.do`);
+    add(appEntryUrl);
     add(JWXT_LOGIN_URL);
   } else {
     add(JWXT_LOGIN_URL);
-    add(`${JWXT_ORIGIN}/jwapp/sys/wdkb/*default/index.do`);
+    add(appEntryUrl);
   }
 
   return candidates;
+}
+
+function sanitizeHopTraceEntry(entry) {
+  const text = String(entry ?? '').trim();
+  if (!text) return null;
+  const cleaned = text.split(/[?#]/)[0].replace(/;[^/]*/g, '').trim();
+  return cleaned || null;
+}
+
+function sanitizeHost(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  return text.split(/[/?#]/)[0].trim() || null;
+}
+
+function sanitizePathname(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  const cleaned = text.split(/[?#]/)[0].replace(/;[^/]*/g, '').trim();
+  return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
+}
+
+function buildCasFailureDiagnostics(httpFailure, browserFailure) {
+  const out = {};
+  if (httpFailure?.reason) out.httpReason = String(httpFailure.reason);
+  if (Number.isInteger(httpFailure?.status)) out.httpStatus = httpFailure.status;
+  if (Array.isArray(httpFailure?.hopTrace) && httpFailure.hopTrace.length > 0) {
+    const trace = httpFailure.hopTrace.map(sanitizeHopTraceEntry).filter(Boolean);
+    if (trace.length > 0) out.httpTrace = trace;
+  }
+  const browserHost = sanitizeHost(browserFailure?.finalHost);
+  if (browserHost) out.browserFinalHost = browserHost;
+  const browserPath = sanitizePathname(browserFailure?.finalPath);
+  if (browserPath) out.browserFinalPath = browserPath;
+  return out;
+}
+
+function formatExchangeFailureDetails(exchange) {
+  if (!exchange?.attempted) return {};
+  return {
+    ...(exchange.reason ? { reason: exchange.reason } : {}),
+    ...(exchange.httpReason ? { httpReason: exchange.httpReason } : {}),
+    ...(Number.isInteger(exchange.httpStatus) ? { httpStatus: exchange.httpStatus } : {}),
+    ...(Array.isArray(exchange.httpTrace) && exchange.httpTrace.length > 0 ? { httpTrace: exchange.httpTrace } : {}),
+    ...(exchange.browserFinalHost ? { browserFinalHost: exchange.browserFinalHost } : {}),
+    ...(exchange.browserFinalPath ? { browserFinalPath: exchange.browserFinalPath } : {})
+  };
 }
 
 function unwrapData(json) {

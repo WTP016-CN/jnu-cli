@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { launchProfile } from '../lib/browser.js';
 import {
+  createJwxkSessionObserver,
   exportSession,
   extractJwxkSession,
   hydrateContextCookies,
@@ -49,6 +50,8 @@ export async function login({ browser, service, timeoutMs = LOGIN_TIMEOUT_MS } =
   const existing = targetUrl ? await loadState().catch(() => null) : null;
   const launched = await launchProfile({ browser, headless: false });
   const { context } = launched;
+  const isJwxkService = String(service ?? '').trim().toLowerCase() === 'jwxk';
+  const jwxkObserver = isJwxkService ? createJwxkSessionObserver(context) : null;
   process.stderr.write(`Opened ${launched.browser.label}. Finish JNU unified-auth login at icas.jnu.edu.cn in the window (timeout ${Math.round(timeoutMs / 1000)}s).\n`);
   try {
     if (targetUrl) {
@@ -56,7 +59,7 @@ export async function login({ browser, service, timeoutMs = LOGIN_TIMEOUT_MS } =
     }
     const page = context.pages()[0] ?? await context.newPage();
     await page.goto(entryUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
-    const outcome = await waitForSession(context, page, { targetUrl, timeoutMs });
+    const outcome = await waitForSession(context, page, { targetUrl, timeoutMs, jwxkObserver });
     if (outcome === 'closed') {
       throw new CliError('AUTH_LOGIN_INCOMPLETE', 'The browser was closed before unified authentication finished.', {
         hint: 'Run `jnu-cli auth login` again and keep the window open until it closes by itself.'
@@ -67,7 +70,8 @@ export async function login({ browser, service, timeoutMs = LOGIN_TIMEOUT_MS } =
         hint: 'Run `jnu-cli auth login` again (use `--timeout <seconds>` for more time).'
       });
     }
-    const jwxk = await extractJwxkSession(context);
+    await jwxkObserver?.flush?.();
+    const jwxk = await extractJwxkSession(context, { observed: jwxkObserver?.getSession?.() });
     const saved = await exportSession(context, launched.browser.id, {
       service: service ?? null,
       targetHost: safeHostname(targetUrl),
@@ -83,6 +87,7 @@ export async function login({ browser, service, timeoutMs = LOGIN_TIMEOUT_MS } =
       cookieCount: saved.count
     };
   } finally {
+    jwxkObserver?.detach?.();
     await context.close().catch(() => {});
   }
 }
@@ -109,6 +114,8 @@ export async function refresh({ browser, service } = {}) {
     headless: true
   });
   const { context } = launched;
+  const isJwxkService = String(service ?? '').trim().toLowerCase() === 'jwxk';
+  const jwxkObserver = isJwxkService ? createJwxkSessionObserver(context) : null;
   try {
     if (existing || targetUrl) {
       await hydrateContextCookies(context, existing, {
@@ -120,7 +127,8 @@ export async function refresh({ browser, service } = {}) {
     const outcome = await waitForSession(context, page, {
       targetUrl,
       timeoutMs: REFRESH_TIMEOUT_MS,
-      failFastOnLoginForm: true
+      failFastOnLoginForm: true,
+      jwxkObserver
     });
     if (outcome !== 'authenticated') {
       throw new CliError('LOGIN_REQUIRED', 'The saved unified-auth session has expired; interactive login is needed.', {
@@ -128,7 +136,8 @@ export async function refresh({ browser, service } = {}) {
         details: { finalHost: safeHost(page.url()) }
       });
     }
-    const jwxk = await extractJwxkSession(context);
+    await jwxkObserver?.flush?.();
+    const jwxk = await extractJwxkSession(context, { observed: jwxkObserver?.getSession?.() });
     const saved = await exportSession(context, launched.browser.id, {
       service: service ?? null,
       targetHost: safeHostname(targetUrl),
@@ -144,6 +153,7 @@ export async function refresh({ browser, service } = {}) {
       cookieCount: saved.count
     };
   } finally {
+    jwxkObserver?.detach?.();
     await context.close().catch(() => {});
   }
 }

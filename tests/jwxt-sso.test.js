@@ -221,9 +221,10 @@ test('withClient falls back to browserSsoImpl when pure HTTP JWXT entry points r
         apps: ['wdkb'],
         state: { cookies: [CAS_COOKIE] },
         fetchImpl,
-        browserSsoImpl: async ({ service }) => {
+        browserSsoImpl: async ({ service, entryUrl }) => {
           browserCalls += 1;
           assert.equal(service, 'jwxt');
+          assert.equal(entryUrl, 'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do');
           return {
             ok: true,
             cookies: [
@@ -598,5 +599,160 @@ test('uncaptured grade credits and completion courses fail closed without CAS/ro
     else process.env.JNU_CLI_HOME = prevHome;
     if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
     rmSync(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('JwxtClient prioritizes GET app entry URL before changeAppRole-wrapping amp-auth-adapter redirectUrl, passes app entryUrl to browserSsoImpl, and reports redacted diagnostics', async () => {
+  const prevBackend = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+
+  try {
+    // (a) Reactive 302 from POST changeAppRole -> amp-auth-adapter/login?service=.../changeAppRole/...
+    //     Must try GET /jwapp/sys/cjcx/*default/index.do FIRST, never hitting amp-auth-adapter/login?service=.../changeAppRole/... via GET.
+    const seenUrls = [];
+    const ampAdapterRes = await withClient(
+      (client) => client.postForm('/jwapp/sys/cjcx/modules/cjcx/cxdqxnxqhsygxnxq.do', {}, { skipCaptureGuard: true }),
+      {
+        apps: ['cjcx', 'wdkb'],
+        state: { cookies: [CAS_COOKIE, STALE_JWXT_COOKIE] },
+        browserSsoImpl: null,
+        persist: false,
+        fetchImpl: async (url, init = {}) => {
+          const parsed = new URL(url);
+          const cookie = String(init.headers?.Cookie ?? '');
+          const hasFresh = cookie.includes('JSESSIONID=fresh-amp');
+          seenUrls.push({ method: init.method ?? 'GET', pathname: parsed.pathname, search: parsed.search });
+
+          if (parsed.pathname === `/jwapp/sys/funauthapp/api/changeAppRole/cjcx/${STUDENT_ROLE_ID}.do`) {
+            if (!hasFresh) {
+              return new Response(null, {
+                status: 302,
+                headers: {
+                  location: `https://jw.jnu.edu.cn:443/amp-auth-adapter/login?service=${encodeURIComponent(`http://jw.jnu.edu.cn/jwapp/sys/funauthapp/api/changeAppRole/cjcx/${STUDENT_ROLE_ID}.do?_t=123`)}`
+                }
+              });
+            }
+            return new Response(JSON.stringify({ success: true }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            });
+          }
+
+          if (parsed.pathname === `/jwapp/sys/funauthapp/api/changeAppRole/wdkb/${STUDENT_ROLE_ID}.do`) {
+            assert.equal(hasFresh, true);
+            return new Response(JSON.stringify({ success: true }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            });
+          }
+
+          if (parsed.pathname === '/amp-auth-adapter/login') {
+            const service = parsed.searchParams.get('service') ?? '';
+            if (service.includes('changeAppRole')) {
+              assert.fail('must try GET /jwapp/sys/cjcx/*default/index.do before changeAppRole-wrapping amp-auth-adapter redirect');
+            }
+            return new Response(null, {
+              status: 302,
+              headers: { location: `https://icas.jnu.edu.cn/cas/login?service=${encodeURIComponent(service)}` }
+            });
+          }
+
+          if (parsed.pathname === '/jwapp/sys/cjcx/*default/index.do') {
+            if (parsed.searchParams.get('ticket') === 'ST-amp-1') {
+              return new Response(null, {
+                status: 302,
+                headers: {
+                  location: 'https://jw.jnu.edu.cn/jwapp/sys/cjcx/*default/index.do',
+                  'set-cookie': 'JSESSIONID=fresh-amp; Path=/; HttpOnly'
+                }
+              });
+            }
+            if (hasFresh) {
+              return new Response('<html>cjcx</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+            }
+            return new Response(null, {
+              status: 302,
+              headers: {
+                location: 'https://jw.jnu.edu.cn/amp-auth-adapter/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fjwapp%2Fsys%2Fcjcx%2F*default%2Findex.do'
+              }
+            });
+          }
+
+          if (parsed.origin === 'https://icas.jnu.edu.cn' && parsed.pathname === '/cas/login') {
+            const service = parsed.searchParams.get('service') ?? '';
+            return new Response(null, {
+              status: 302,
+              headers: { location: `${service}?ticket=ST-amp-1` }
+            });
+          }
+
+          if (parsed.pathname === '/jwapp/sys/cjcx/modules/cjcx/cxdqxnxqhsygxnxq.do') {
+            assert.equal(hasFresh, true);
+            return new Response(JSON.stringify({ code: '0', datas: { ok: true } }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            });
+          }
+
+          return new Response('missing', { status: 404 });
+        }
+      }
+    );
+    assert.deepEqual(ampAdapterRes, { ok: true });
+    assert.ok(seenUrls.some((u) => u.method === 'GET' && u.pathname === '/jwapp/sys/cjcx/*default/index.do'));
+
+    // (b) & (c) When pure HTTP CAS and browserSsoImpl both fail, entryUrl is passed to browserSsoImpl
+    //     and safe redacted diagnostics (httpReason, httpStatus, httpTrace, browserFinalHost, browserFinalPath)
+    //     are propagated into LOGIN_REQUIRED details without leaking query strings or tickets.
+    let capturedBrowserArgs = null;
+    await assert.rejects(
+      () => withClient(
+        () => assert.fail('operation should not run'),
+        {
+          apps: ['cjcx', 'wdkb'],
+          state: { cookies: [CAS_COOKIE] },
+          persist: false,
+          browserSsoImpl: async (args) => {
+            capturedBrowserArgs = args;
+            return {
+              ok: false,
+              reason: 'timeout',
+              finalHost: 'jw.jnu.edu.cn',
+              finalPath: '/jwapp/sys/cjcx/*default/index.do;jsessionid=SECRET123?ticket=ST-secret'
+            };
+          },
+          fetchImpl: async (url) => {
+            const parsed = new URL(url);
+            if (parsed.pathname === '/jwapp/sys/cjcx/*default/index.do') {
+              return new Response('<html>spa shell</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+            }
+            if (parsed.pathname === '/new/index.html') {
+              return new Response('Service Unavailable', { status: 503, headers: { 'content-type': 'text/plain' } });
+            }
+            return new Response('missing', { status: 404 });
+          }
+        }
+      ),
+      (err) => {
+        assert.equal(err.code, 'LOGIN_REQUIRED');
+        assert.equal(err.details?.reason, 'timeout');
+        assert.equal(err.details?.httpReason, 'unexpected-status-503');
+        assert.equal(err.details?.httpStatus, 503);
+        assert.equal(err.details?.browserFinalHost, 'jw.jnu.edu.cn');
+        assert.equal(err.details?.browserFinalPath, '/jwapp/sys/cjcx/*default/index.do');
+        assert.equal(JSON.stringify(err.details).includes('jsessionid'), false);
+        assert.equal(JSON.stringify(err.details).includes('SECRET123'), false);
+        assert.equal(JSON.stringify(err.details).includes('ST-secret'), false);
+        if (err.details?.httpTrace) {
+          assert.ok(Array.isArray(err.details.httpTrace));
+          assert.ok(err.details.httpTrace.every((hop) => !hop.includes('?') && !hop.includes('ticket=') && !hop.includes(';jsessionid')));
+        }
+        return true;
+      }
+    );
+    assert.equal(capturedBrowserArgs?.service, 'jwxt');
+    assert.equal(capturedBrowserArgs?.entryUrl, 'https://jw.jnu.edu.cn/jwapp/sys/cjcx/*default/index.do');
+  } finally {
+    if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
   }
 });

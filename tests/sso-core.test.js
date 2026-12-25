@@ -5,8 +5,13 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import {
+  collectJwxkFailureDiagnostics,
+  createJwxkSessionObserver,
   exportSession,
+  extractJwxkSession,
   hydrateContextCookies,
+  readJwxkStorageFromPage,
+  resolveBrowserSsoEntryUrl,
   silentBrowserSso,
   waitForSession
 } from '../src/lib/browser-sso.js';
@@ -208,6 +213,33 @@ test('isLoginPageHtml and extractHtmlRedirect distinguish real login/redirect pa
     false
   );
 
+  // Authenticated page containing /cas/logout or /logout in JS, meta, form, or anonymous function handler must NOT trigger false positive!
+  assert.equal(
+    isLoginPageHtml('<html><script>window.location.href = "https://icas.jnu.edu.cn/cas/logout?service=https://jw.jnu.edu.cn";</script></html>'),
+    false
+  );
+  assert.equal(
+    isLoginPageHtml('<html><meta http-equiv="refresh" content="0;url=https://icas.jnu.edu.cn/cas/logout"></html>'),
+    false
+  );
+  assert.equal(
+    isLoginPageHtml('<html><form action="https://icas.jnu.edu.cn/cas/logout"></form></html>'),
+    false
+  );
+  assert.equal(
+    isLoginPageHtml('<html><script>const logout = function() { window.location.href = "https://icas.jnu.edu.cn/cas/login"; };</script></html>'),
+    false
+  );
+  assert.equal(
+    isLoginPageHtml('<html><script>const go = () => { location.replace("https://icas.jnu.edu.cn/cas/login"); };</script></html>'),
+    false
+  );
+  // Real amp-auth-adapter/login JS redirect still detected.
+  assert.equal(
+    isLoginPageHtml('<html><script>window.location.href = "https://jw.jnu.edu.cn/amp-auth-adapter/login?service=x";</script></html>'),
+    true
+  );
+
   // Meta refresh preserves ;jsessionid=... and decodes &amp;.
   assert.equal(
     extractHtmlRedirect(
@@ -237,7 +269,35 @@ test('isLoginPageHtml and extractHtmlRedirect distinguish real login/redirect pa
     'https://icas.jnu.edu.cn/cas/login?service=x'
   );
 
-  // Safety skips: password form, event handlers, named functions, external hosts, javascript: URIs.
+  // Safety skips: logout URLs, anonymous functions, arrow functions, password form, event handlers, named functions, external hosts, javascript: URIs.
+  assert.equal(
+    extractHtmlRedirect(
+      '<html><script>window.location.href = "https://icas.jnu.edu.cn/cas/logout?service=https://jw.jnu.edu.cn";</script></html>',
+      'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do'
+    ),
+    null
+  );
+  assert.equal(
+    extractHtmlRedirect(
+      '<meta http-equiv="refresh" content="0;url=https://jw.jnu.edu.cn/amp-auth-adapter/logout">',
+      'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do'
+    ),
+    null
+  );
+  assert.equal(
+    extractHtmlRedirect(
+      '<script>const handler = function() { window.location.href = "https://jw.jnu.edu.cn/other"; };</script>',
+      'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do'
+    ),
+    null
+  );
+  assert.equal(
+    extractHtmlRedirect(
+      '<script>const handler = () => { location.href = "/other"; };</script>',
+      'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do'
+    ),
+    null
+  );
   assert.equal(
     extractHtmlRedirect(
       '<form><input type="password"></form><script>location.href="https://jw.jnu.edu.cn/ok"</script>',
@@ -339,8 +399,48 @@ test('exchangeCasTicket handles headers, HTTPS upgrade on auth hosts, JS/meta re
   assert.equal(res.visitedAuthHost, true);
   assert.equal(res.finalHtml, '<html><body>PayList Ready</body></html>');
   assert.equal(res.redirectUrls.length, 3);
+  assert.deepEqual(res.hopTrace, [
+    'cw.jnu.edu.cn/fee/PayList.html',
+    'cw.jnu.edu.cn/fee/passport/cas',
+    'icas.jnu.edu.cn/cas/login',
+    'cw.jnu.edu.cn/fee/PayList.html'
+  ]);
+  assert.equal(res.hopTrace.some((hop) => hop.includes('ticket=') || hop.includes('?')), false);
   assert.match(jar.header('https://cw.jnu.edu.cn/fee/PayList.html'), /ASP\.NET_SessionId=fresh-fee/);
   assert.doesNotMatch(jar.header('https://cw.jnu.edu.cn/fee/PayList.html'), /stale-old/);
+
+  // 1b. Authenticated landing page with inline logout script MUST succeed (not false-positive cas-login-required).
+  const logoutPageJar = new CookieJar([secureCasCookie]);
+  const logoutPageRes = await exchangeCasTicket(logoutPageJar, 'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do', {
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.startsWith('https://jw.jnu.edu.cn/jwapp/sys/wdkb') && !u.includes('ticket=')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://icas.jnu.edu.cn/cas/login;jsessionid=SECRET-ICAS-SID?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fjwapp%2Fsys%2Fwdkb%2F*default%2Findex.do' }
+        });
+      }
+      if (u.startsWith('https://icas.jnu.edu.cn/')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do;jsessionid=SECRET-JW-SID?ticket=ST-wdkb' }
+        });
+      }
+      return new Response(
+        '<html><head><title>我的课表</title></head><body><script>var logout = function(){ window.location.href = "https://icas.jnu.edu.cn/cas/logout"; };</script></body></html>',
+        {
+          status: 200,
+          headers: { 'content-type': 'text/html', 'set-cookie': 'JSESSIONID=wdkb-ok; Path=/jwapp' }
+        }
+      );
+    }
+  });
+  assert.equal(logoutPageRes.ok, true);
+  assert.deepEqual(logoutPageRes.hopTrace, [
+    'jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do',
+    'icas.jnu.edu.cn/cas/login',
+    'jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do'
+  ]);
 
   // 2. targetHost override when starting directly from a server-returned auth-host redirect Location.
   const jwJar = new CookieJar([secureCasCookie]);
@@ -393,6 +493,7 @@ test('exchangeCasTicket handles headers, HTTPS upgrade on auth hosts, JS/meta re
   });
   assert.equal(noCasRes.ok, false);
   assert.equal(noCasRes.reason, 'no-cas-redirect');
+  assert.deepEqual(noCasRes.hopTrace, ['cw.jnu.edu.cn/fee/PayList.html', 'cw.jnu.edu.cn/fee/index.html']);
   assert.equal(rollbackJar.dirty, false);
   assert.equal(rollbackJar.header('https://cw.jnu.edu.cn/'), 'JSESSIONID=stale-old');
 
@@ -567,12 +668,18 @@ test('exportSession handles replaceAll vs service-scoped merge and host-only vs 
       jwxk: { token: 'stale-tok', studentCode: '2026000001' }
     });
 
-    // 1. replaceAll: true (plain auth login) drops ALL stale service cookies and stale jwxk metadata.
+    // 1. replaceAll: true (plain auth login) keeps ONLY AUTH_HOST_PATTERN cookies and .jnu.edu.cn CAS cookies,
+    // dropping stale service cookies, stale jwxk metadata, and unrelated persistent UI cookies (EMAP_LANG/THEME/amp.locale).
     const replaced = await exportSession(
       {
         storageState: async () => ({
           cookies: [
             { name: 'CASTGC', value: 'TGT-fresh', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 },
+            { name: 'PHPSESSID', value: 'a4-sess', domain: 'auth4.jnu.edu.cn', path: '/', expires: -1 },
+            { name: 'iPlanetDirectoryPro', value: 'idp-tok', domain: '.jnu.edu.cn', path: '/', expires: -1 },
+            { name: 'EMAP_LANG', value: 'zh', domain: 'jw.jnu.edu.cn', path: '/', expires: Math.floor(Date.now() / 1000) + 86400 },
+            { name: 'THEME', value: 'cherry', domain: 'jw.jnu.edu.cn', path: '/', expires: Math.floor(Date.now() / 1000) + 86400 },
+            { name: 'amp.locale', value: 'zh', domain: '.jnu.edu.cn', path: '/', expires: Math.floor(Date.now() / 1000) + 86400 },
             { name: 'other', value: 'x', domain: 'google.com', path: '/', expires: -1 }
           ]
         })
@@ -580,8 +687,10 @@ test('exportSession handles replaceAll vs service-scoped merge and host-only vs 
       'edge',
       { replaceAll: true, persist: false }
     );
-    assert.equal(replaced.count, 1);
-    assert.equal(replaced.cookies[0].value, 'TGT-fresh');
+    assert.deepEqual(
+      replaced.cookies.map((c) => `${c.domain}:${c.name}`).sort(),
+      ['.jnu.edu.cn:iPlanetDirectoryPro', 'auth4.jnu.edu.cn:PHPSESSID', 'icas.jnu.edu.cn:CASTGC']
+    );
     assert.equal(replaced.state.jwxk, undefined);
 
     // 2. replaceAll: false replaces only targetHost cookies while keeping other services and both host-only + leading-dot keys.
@@ -624,8 +733,48 @@ test('silentBrowserSso respects mock/disable flags, invalid service, and missing
   });
 
   await withEnv({ JNU_BACKEND: undefined, JNU_DISABLE_BROWSER_SSO: undefined }, async () => {
+    // JWXT defaults to CAS-protected EMAP wdkb entry URL instead of guest /new/index.html portal.
+    assert.deepEqual(resolveBrowserSsoEntryUrl('jwxt'), {
+      ok: true,
+      targetUrl: 'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do',
+      targetHostname: 'jw.jnu.edu.cn',
+      normalizedService: 'jwxt'
+    });
+    assert.deepEqual(
+      resolveBrowserSsoEntryUrl('jwxt', 'https://jw.jnu.edu.cn/jwapp/sys/cjcx/*default/index.do'),
+      {
+        ok: true,
+        targetUrl: 'https://jw.jnu.edu.cn/jwapp/sys/cjcx/*default/index.do',
+        targetHostname: 'jw.jnu.edu.cn',
+        normalizedService: 'jwxt'
+      }
+    );
+
     const invalid = await silentBrowserSso({ service: 'nonexistent', state: { cookies: [] } });
     assert.deepEqual(invalid, { ok: false, reason: 'invalid-service' });
+
+    // entryUrl override rejects wrong host or http: protocol before checking cookies or launching browser.
+    const wrongHost = await silentBrowserSso({
+      service: 'jwxt',
+      entryUrl: 'https://evil.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do',
+      state: { cookies: [] }
+    });
+    assert.deepEqual(wrongHost, { ok: false, reason: 'invalid-entry-url' });
+
+    const httpEntry = await silentBrowserSso({
+      service: 'jwxt',
+      entryUrl: 'http://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do',
+      state: { cookies: [] }
+    });
+    assert.deepEqual(httpEntry, { ok: false, reason: 'invalid-entry-url' });
+
+    // Valid same-host https entryUrl proceeds past URL validation to no-cas-session check.
+    const validOverrideNoCas = await silentBrowserSso({
+      service: 'jwxt',
+      entryUrl: 'https://jw.jnu.edu.cn/jwapp/sys/cjcx/*default/index.do',
+      state: { cookies: [] }
+    });
+    assert.deepEqual(validOverrideNoCas, { ok: false, reason: 'no-cas-session' });
 
     const noCas = await silentBrowserSso({
       service: 'fee',
@@ -951,4 +1100,272 @@ test('withServiceSession supports isAuthExpiredJson retry, browserSsoImpl fallba
   );
   assert.equal(htmlAttempts, 2);
   assert.match(htmlResult.html, /xnReportContent/);
+
+  // 7. When BOTH HTTP CAS exchange and browser SSO fallback fail, LOGIN_REQUIRED details include redacted diagnostics
+  // (httpReason, httpStatus, httpTrace, browserFinalHost, browserFinalPath) with ZERO cookies/tokens/query strings.
+  await assert.rejects(
+    () => withServiceSession(
+      {
+        host: 'cw.jnu.edu.cn',
+        entryUrl: 'https://cw.jnu.edu.cn/fee/PayList.html',
+        service: 'fee',
+        paceKey: 'test-diag-fail',
+        paceMs: 0,
+        loginHint: 'login',
+        state: { cookies: [casCookie] },
+        persist: false,
+        fetchImpl: async (url) => {
+          const u = String(url);
+          if (u === 'https://cw.jnu.edu.cn/fee/PayList.html') {
+            return new Response(null, {
+              status: 302,
+              headers: { location: 'https://cw.jnu.edu.cn/fee/error;jsessionid=SECRET-MATRIX-1?ticket=SECRET-TICKET-123' }
+            });
+          }
+          return new Response('err', { status: 500 });
+        },
+        browserSsoImpl: async () => ({
+          ok: false,
+          reason: 'timeout',
+          finalHost: 'cw.jnu.edu.cn',
+          finalPath: '/fee/PayList.html;jsessionid=SECRET-MATRIX-2?token=SECRET-TOK#frag'
+        })
+      },
+      async () => {
+        assert.fail('fn should not run when both HTTP CAS and browser SSO fail');
+      }
+    ),
+    (err) => {
+      assert.equal(err.code, 'LOGIN_REQUIRED');
+      assert.equal(err.details.reason, 'timeout');
+      assert.equal(err.details.httpReason, 'unexpected-status-500');
+      assert.equal(err.details.httpStatus, 500);
+      assert.deepEqual(err.details.httpTrace, ['cw.jnu.edu.cn/fee/PayList.html', 'cw.jnu.edu.cn/fee/error']);
+      assert.equal(err.details.browserFinalHost, 'cw.jnu.edu.cn');
+      assert.equal(err.details.browserFinalPath, '/fee/PayList.html');
+      assert.doesNotMatch(JSON.stringify(err.details), /SECRET-TICKET|SECRET-MATRIX|SECRET-TOK|TGT-http|jsessionid|[?#;]/i);
+      return true;
+    }
+  );
+});
+
+test('createJwxkSessionObserver, multi-frame storage, DOM /xsxkapp/ follow, and zero-PII failure diagnostics work cleanly', async () => {
+  // 1. Passive createJwxkSessionObserver captures token + studentCode from register.do & student/<xh>.do
+  //    without touching storage, redacts observedPaths, and detaches cleanly.
+  const listeners = new Map();
+  const mockContext = {
+    on(event, fn) {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(fn);
+    },
+    off(event, fn) {
+      listeners.get(event)?.delete(fn);
+    },
+    emit(event, payload) {
+      for (const fn of listeners.get(event) ?? []) fn(payload);
+    },
+    once() {},
+    pages: () => [],
+    cookies: async () => []
+  };
+
+  const observer = createJwxkSessionObserver(mockContext);
+  mockContext.emit('response', {
+    url: () => 'https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/student/register.do;jsessionid=S1?number=SECRET_ENC',
+    status: () => 200,
+    json: async () => ({ code: '1', data: { token: 'obs-tok-1', number: '2026000001' } })
+  });
+  mockContext.emit('request', {
+    url: () => 'https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/student/2026000001.do?timestamp=123',
+    headers: () => ({ Token: 'obs-tok-2' })
+  });
+  mockContext.emit('request', {
+    url: () => 'https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/elective/batch.do?timestamp=124',
+    headers: () => ({})
+  });
+  mockContext.emit('request', {
+    url: () => 'https://jw.jnu.edu.cn/xsxkapp/ignored.do',
+    headers: () => ({ token: 'wrong-host' })
+  });
+  await observer.flush();
+
+  assert.deepEqual(observer.getSession(), { token: 'obs-tok-1', studentCode: '2026000001' });
+  assert.deepEqual(observer.getObservedPaths(), [
+    '/xsxkapp/sys/xsxkapp/student/register.do',
+    '/xsxkapp/sys/xsxkapp/student/<id>.do',
+    '/xsxkapp/sys/xsxkapp/elective/batch.do'
+  ]);
+  assert.equal(observer.getObservedPaths().some((p) => p.includes('2026000001') || p.includes('SECRET') || p.includes('?')), false);
+
+  // waitForSession exits immediately using observer session even when page.url() is '/' and storage is empty.
+  const emptyRootPage = {
+    isClosed: () => false,
+    url: () => 'https://jwxk.jnu.edu.cn/',
+    evaluate: async () => ({ token: null, studentCode: null, studentInfo: null, entries: [] })
+  };
+  const observedOutcome = await waitForSession(mockContext, emptyRootPage, {
+    targetUrl: 'https://jwxk.jnu.edu.cn',
+    timeoutMs: 5000,
+    failFastOnLoginForm: true,
+    jwxkObserver: observer
+  });
+  assert.equal(observedOutcome, 'authenticated');
+
+  const extractedFromObserver = await extractJwxkSession(mockContext, { observed: observer.getSession() });
+  assert.equal(extractedFromObserver.token, 'obs-tok-1');
+  assert.equal(extractedFromObserver.studentCode, '2026000001');
+
+  observer.detach();
+  assert.equal(listeners.get('request').size, 0);
+  assert.equal(listeners.get('response').size, 0);
+
+  // 2. Multi-frame & flexible readJwxkStorageFromPage scans child iframes and non-exact storage keys/JSON blobs.
+  const multiFramePage = {
+    url: () => 'https://jwxk.jnu.edu.cn/',
+    frames: () => [
+      {
+        url: () => 'https://jwxk.jnu.edu.cn/',
+        evaluate: async () => ({
+          token: null,
+          studentCode: null,
+          studentInfo: null,
+          entries: [['unrelated', '{"code":"1","msg":"ok"}']]
+        })
+      },
+      {
+        url: () => 'https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/*default/index.do',
+        evaluate: async () => ({
+          token: null,
+          studentCode: null,
+          studentInfo: null,
+          entries: [
+            ['xsxk_token', 'iframe-tok-99'],
+            ['currentUserInfo', JSON.stringify({ data: { number: '2026999888', campusName: '番禺校区' } })]
+          ]
+        })
+      }
+    ]
+  };
+  const multiFrameMeta = await readJwxkStorageFromPage(multiFramePage);
+  assert.deepEqual(multiFrameMeta, { token: 'iframe-tok-99', studentCode: '2026999888' });
+
+  // 3. DOM /xsxkapp/ link follow on root '/' after 3 polls navigates once to the live DOM link and authenticates.
+  let currentDomUrl = 'https://jwxk.jnu.edu.cn/';
+  const navigatedUrls = [];
+  const domContext = {
+    once: () => {},
+    cookies: async () => [{ name: 'WEU', value: 'jwxk-root-cookie', domain: 'jwxk.jnu.edu.cn', path: '/', expires: -1 }]
+  };
+  const domPage = {
+    isClosed: () => false,
+    url: () => currentDomUrl,
+    goto: async (url) => {
+      navigatedUrls.push(url);
+      currentDomUrl = url;
+    },
+    evaluate: async (fn) => {
+      const fnText = String(fn);
+      if (fnText.includes('input[type="password"]')) return false;
+      if (fnText.includes('a[href*="/xsxkapp/"]')) return '/xsxkapp/sys/xsxkapp/*default/index.do';
+      if (currentDomUrl.includes('/xsxkapp/')) {
+        return { token: 'dom-follow-tok', studentCode: '2026111222', studentInfo: null, entries: [] };
+      }
+      return { token: null, studentCode: null, studentInfo: null, entries: [] };
+    }
+  };
+  const domOutcome = await waitForSession(domContext, domPage, {
+    targetUrl: 'https://jwxk.jnu.edu.cn',
+    timeoutMs: 10000,
+    failFastOnLoginForm: true
+  });
+  assert.equal(domOutcome, 'authenticated');
+  assert.deepEqual(navigatedUrls, ['https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/*default/index.do']);
+
+  // 4. Zero-PII collectJwxkFailureDiagnostics + withServiceSession propagation expose ONLY names & redacted paths (zero values!).
+  const diagContext = {
+    cookies: async () => [
+      { name: 'WEU', value: 'SECRET_COOKIE_VAL', domain: 'jwxk.jnu.edu.cn', path: '/', expires: -1 },
+      { name: 'CASTGC', value: 'SECRET_TGT', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 }
+    ]
+  };
+  const diagPage = {
+    url: () => 'https://jwxk.jnu.edu.cn/',
+    evaluate: async () => ['customTokenKey', 'userProfileKey']
+  };
+  const diag = await collectJwxkFailureDiagnostics(diagContext, diagPage, observer);
+  assert.deepEqual(diag, {
+    cookieNames: ['WEU'],
+    storageKeys: ['customTokenKey', 'userProfileKey'],
+    observedPaths: [
+      '/xsxkapp/sys/xsxkapp/student/register.do',
+      '/xsxkapp/sys/xsxkapp/student/<id>.do',
+      '/xsxkapp/sys/xsxkapp/elective/batch.do'
+    ]
+  });
+  assert.doesNotMatch(JSON.stringify(diag), /SECRET_COOKIE_VAL|SECRET_TGT|2026000001|obs-tok/);
+
+  // Verify withServiceSession propagates browserCookieNames, browserStorageKeys, browserObservedPaths safely.
+  const casCookie = { name: 'CASTGC', value: 'TGT-jwxk-diag', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 };
+  await assert.rejects(
+    () => withServiceSession(
+      {
+        host: 'jwxk.jnu.edu.cn',
+        entryUrl: 'https://jwxk.jnu.edu.cn/',
+        service: 'jwxk',
+        paceKey: 'test-jwxk-diag',
+        paceMs: 0,
+        loginHint: 'login',
+        state: { cookies: [casCookie] },
+        persist: false,
+        afterCasExchange: async ({ viaBrowser }) => {
+          if (!viaBrowser) {
+            throw new CliError('LOGIN_REQUIRED', 'bootstrap missing token');
+          }
+        },
+        fetchImpl: async (url) => {
+          const u = String(url);
+          if (u === 'https://jwxk.jnu.edu.cn/') {
+            return new Response(null, {
+              status: 302,
+              headers: { location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjwxk.jnu.edu.cn%2F' }
+            });
+          }
+          if (u.startsWith('https://icas.jnu.edu.cn/')) {
+            return new Response(null, {
+              status: 302,
+              headers: { location: 'https://jwxk.jnu.edu.cn/?ticket=ST-jwxk-diag' }
+            });
+          }
+          return new Response('<html>portal</html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html', 'set-cookie': 'WEU=tmp; Path=/' }
+          });
+        },
+        browserSsoImpl: async () => ({
+          ok: false,
+          reason: 'timeout',
+          finalHost: 'jwxk.jnu.edu.cn',
+          finalPath: '/',
+          cookieNames: ['WEU', 'JSESSIONID'],
+          storageKeys: ['customTokenKey'],
+          observedPaths: ['/xsxkapp/sys/xsxkapp/student/2026000001.do?token=SECRET']
+        })
+      },
+      async () => {
+        assert.fail('fn should not run when afterCasExchange + browserSsoImpl both fail');
+      }
+    ),
+    (err) => {
+      assert.equal(err.code, 'LOGIN_REQUIRED');
+      assert.equal(err.details.reason, 'timeout');
+      assert.equal(err.details.httpReason, 'after-cas-exchange-failed');
+      assert.equal(err.details.browserFinalHost, 'jwxk.jnu.edu.cn');
+      assert.equal(err.details.browserFinalPath, '/');
+      assert.deepEqual(err.details.browserCookieNames, ['WEU', 'JSESSIONID']);
+      assert.deepEqual(err.details.browserStorageKeys, ['customTokenKey']);
+      assert.deepEqual(err.details.browserObservedPaths, ['/xsxkapp/sys/xsxkapp/student/<id>.do']);
+      assert.doesNotMatch(JSON.stringify(err.details), /2026000001|SECRET|TGT-jwxk-diag/);
+      return true;
+    }
+  );
 });

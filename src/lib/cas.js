@@ -28,12 +28,16 @@ const DEFAULT_CAS_USER_AGENT =
 const LOGIN_TITLE_PATTERN =
   /<title\b[^>]*>[^<]*(?:统一身份认证|Central Authentication Service|\bCAS\b|用户登录|单点登录|身份认证)[^<]*<\/title>/i;
 const LOGIN_FORM_ACTION_PATTERN =
-  /<form\b[^>]*\baction\s*=\s*["'][^"']*(?:\/cas\/login|passport\/login|casLogin|icas\.jnu\.edu\.cn|auth\d*\.jnu\.edu\.cn)[^"']*["']/i;
+  /<form\b[^>]*\baction\s*=\s*["']([^"']*(?:\/cas\/login|passport\/login|casLogin|amp-auth-adapter\/login|icas\.jnu\.edu\.cn|auth\d*\.jnu\.edu\.cn)[^"']*)["']/i;
 const PASSWORD_INPUT_PATTERN = /<input\b[^>]*\btype\s*=\s*["']?password["']?(?=[\s/>])/i;
-const LOGIN_JS_REDIRECT_PATTERN =
-  /(?:(?:window|top|self|document)\.)?location(?:\.href)?\s*=\s*["']https?:\/\/(?:icas|auth\d*|cas)\.jnu\.edu\.cn|(?:(?:window|top|self)\.)?location\.(?:replace|assign)\(\s*["']https?:\/\/(?:icas|auth\d*|cas)\.jnu\.edu\.cn/i;
-const LOGIN_META_REFRESH_PATTERN =
-  /<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*content\s*=\s*["'][^"']*url\s*=\s*[^"']*(?:icas|auth\d*|cas)\.jnu\.edu\.cn[^"']*["']/i;
+const AUTH_LOGIN_PATH_PATTERN =
+  /^\/(?:$|cas\/login\b|cas_auth\/public\/casLogin\b|authserver\/login\b|login\b|passport\/login\b|amp-auth-adapter\/login\b)|\/(?:cas\/login|casLogin|passport\/login|amp-auth-adapter\/login)\b/i;
+const LOGOUT_PATH_PATTERN = /(?:^|\/)logout(?:\b|[/?#._-]|$)/i;
+const INLINE_SCRIPT_PATTERN = /<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi;
+const JS_LOCATION_ASSIGN_PATTERN =
+  /(?:^|[;{}\s])(?:(?:window|top|self|document)\.)?location(?:\.href)?\s*=\s*["']([^"'\r\n]+)["']/;
+const JS_LOCATION_CALL_PATTERN =
+  /(?:^|[;{}\s])(?:(?:window|top|self)\.)?location\.(?:replace|assign)\(\s*["']([^"'\r\n]+)["']\s*\)/;
 
 export function resolveServiceTarget(service) {
   if (service === undefined || service === null || service === '') {
@@ -92,10 +96,33 @@ export function isLoginPageHtml(html) {
   const text = String(html ?? '');
   if (!text) return false;
   if (LOGIN_TITLE_PATTERN.test(text)) return true;
-  if (LOGIN_FORM_ACTION_PATTERN.test(text)) return true;
+  const formActionMatch = text.match(LOGIN_FORM_ACTION_PATTERN);
+  if (formActionMatch && !LOGOUT_PATH_PATTERN.test(formActionMatch[1])) return true;
   if (PASSWORD_INPUT_PATTERN.test(text) && /<form\b/i.test(text)) return true;
-  if (LOGIN_JS_REDIRECT_PATTERN.test(text)) return true;
-  if (LOGIN_META_REFRESH_PATTERN.test(text)) return true;
+
+  for (const rawMetaUrl of extractMetaRefreshUrls(text)) {
+    if (isAuthLoginUrl(rawMetaUrl)) return true;
+  }
+
+  for (const rawJsUrl of extractInlineJsRedirectUrls(text)) {
+    if (isAuthLoginUrl(rawJsUrl)) return true;
+  }
+
+  // Handle bare JS redirect snippets (without <script> wrapper) that do not define functions/handlers.
+  if (!/<script\b/i.test(text)) {
+    const stripped = stripJsComments(text).trim();
+    if (
+      stripped.length > 0
+      && stripped.length <= 4000
+      && !/\b(?:addEventListener|onclick|onchange|onsubmit)\b/i.test(stripped)
+      && !/\bfunction\b|=>/.test(stripped)
+    ) {
+      const assignMatch = stripped.match(JS_LOCATION_ASSIGN_PATTERN);
+      const callMatch = stripped.match(JS_LOCATION_CALL_PATTERN);
+      if (isAuthLoginUrl(assignMatch?.[1] ?? callMatch?.[1])) return true;
+    }
+  }
+
   return false;
 }
 
@@ -104,32 +131,13 @@ export function extractHtmlRedirect(html, currentUrl) {
   if (!text || !currentUrl) return null;
   if (PASSWORD_INPUT_PATTERN.test(text)) return null;
 
-  const metaTags = text.match(/<meta\b[^>]*>/gi) ?? [];
-  for (const tag of metaTags) {
-    if (!/\bhttp-equiv\s*=\s*["']?refresh["']?/i.test(tag)) continue;
-    const contentMatch = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-    const content = contentMatch?.[1] ?? contentMatch?.[2] ?? contentMatch?.[3] ?? '';
-    const urlMatch = content.match(/;\s*url\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s]+))/i);
-    const candidate = resolveSafeJnuRedirect(urlMatch?.[1] ?? urlMatch?.[2] ?? urlMatch?.[3], currentUrl);
+  for (const rawMetaUrl of extractMetaRefreshUrls(text)) {
+    const candidate = resolveSafeJnuRedirect(rawMetaUrl, currentUrl);
     if (candidate) return candidate;
   }
 
-  const scriptRegex = /<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi;
-  let match;
-  while ((match = scriptRegex.exec(text)) !== null) {
-    const rawScript = match[1] ?? '';
-    const stripped = stripJsComments(rawScript).trim();
-    if (!stripped || stripped.length > 4000) continue;
-    if (/\b(?:addEventListener|onclick|onchange|onsubmit)\b/i.test(stripped)) continue;
-    if (/\bfunction\s+[A-Za-z_$]/.test(stripped)) continue;
-
-    const assignMatch = stripped.match(
-      /(?:^|[;{}\s])(?:(?:window|top|self|document)\.)?location(?:\.href)?\s*=\s*["']([^"'\r\n]+)["']/
-    );
-    const callMatch = stripped.match(
-      /(?:^|[;{}\s])(?:(?:window|top|self)\.)?location\.(?:replace|assign)\(\s*["']([^"'\r\n]+)["']\s*\)/
-    );
-    const candidate = resolveSafeJnuRedirect(assignMatch?.[1] ?? callMatch?.[1], currentUrl);
+  for (const rawJsUrl of extractInlineJsRedirectUrls(text)) {
+    const candidate = resolveSafeJnuRedirect(rawJsUrl, currentUrl);
     if (candidate) return candidate;
   }
 
@@ -188,21 +196,23 @@ export async function exchangeCasTicket(
     jar.deleteHostCookies(expectedHostname, { exactHost: true });
   }
 
+  let visitedAuthHost = AUTH_HOST_PATTERN.test(parsedTarget.hostname.toLowerCase());
+  const redirectUrls = [];
+  const hopTrace = [];
+  let currentUrl = parsedTarget.href;
+  let referer = null;
+
   const fail = (result) => {
     if (snapshot && typeof jar?.restore === 'function') {
       jar.restore(snapshot);
     }
-    return result;
+    return { ...result, hopTrace };
   };
-
-  let visitedAuthHost = AUTH_HOST_PATTERN.test(parsedTarget.hostname.toLowerCase());
-  const redirectUrls = [];
-  let currentUrl = parsedTarget.href;
-  let referer = null;
 
   for (let hops = 0; hops <= maxRedirects; hops += 1) {
     const parsedUrl = new URL(currentUrl);
     const currentHost = parsedUrl.hostname.toLowerCase();
+    hopTrace.push(`${currentHost}${parsedUrl.pathname.replace(/;[^/]*/g, '')}`);
     if (!isJnuHost(currentHost)) {
       return fail({ ok: false, reason: 'disallowed-redirect-host', host: currentHost, finalUrl: currentUrl });
     }
@@ -291,6 +301,7 @@ export async function exchangeCasTicket(
           hops,
           visitedAuthHost,
           redirectUrls,
+          hopTrace,
           ...(includeBody ? { finalHtml: bodyText } : {})
         };
       }
@@ -308,6 +319,61 @@ export async function exchangeCasTicket(
   return fail({ ok: false, reason: 'too-many-redirects', finalUrl: currentUrl });
 }
 
+function extractMetaRefreshUrls(html) {
+  const urls = [];
+  const metaTags = html.match(/<meta\b[^>]*>/gi) ?? [];
+  for (const tag of metaTags) {
+    if (!/\bhttp-equiv\s*=\s*["']?refresh["']?/i.test(tag)) continue;
+    const contentMatch = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const content = contentMatch?.[1] ?? contentMatch?.[2] ?? contentMatch?.[3] ?? '';
+    const urlMatch = content.match(/;\s*url\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s]+))/i);
+    const raw = urlMatch?.[1] ?? urlMatch?.[2] ?? urlMatch?.[3];
+    if (raw) urls.push(raw);
+  }
+  return urls;
+}
+
+function extractInlineJsRedirectUrls(html) {
+  const urls = [];
+  INLINE_SCRIPT_PATTERN.lastIndex = 0;
+  let match;
+  while ((match = INLINE_SCRIPT_PATTERN.exec(html)) !== null) {
+    const rawScript = match[1] ?? '';
+    const stripped = stripJsComments(rawScript).trim();
+    if (!stripped || stripped.length > 4000) continue;
+    if (/\b(?:addEventListener|onclick|onchange|onsubmit)\b/i.test(stripped)) continue;
+    if (/\bfunction\b|=>/.test(stripped)) continue;
+
+    const assignMatch = stripped.match(JS_LOCATION_ASSIGN_PATTERN);
+    const callMatch = stripped.match(JS_LOCATION_CALL_PATTERN);
+    const raw = assignMatch?.[1] ?? callMatch?.[1];
+    if (raw) urls.push(raw);
+  }
+  return urls;
+}
+
+function isAuthLoginUrl(rawTarget) {
+  if (!rawTarget) return false;
+  const decoded = decodeHtmlEntities(String(rawTarget).trim());
+  if (!decoded) return false;
+  try {
+    const resolved = new URL(decoded, 'https://jnu.edu.cn');
+    if (!['http:', 'https:'].includes(resolved.protocol)) return false;
+    const host = resolved.hostname.toLowerCase();
+    const pathname = resolved.pathname;
+    if (LOGOUT_PATH_PATTERN.test(pathname)) return false;
+    if (AUTH_HOST_PATTERN.test(host)) {
+      return AUTH_LOGIN_PATH_PATTERN.test(pathname);
+    }
+    if (isJnuHost(host)) {
+      return /\/(?:amp-auth-adapter\/login|passport\/login|cas\/login)\b/i.test(pathname);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function resolveSafeJnuRedirect(rawTarget, currentUrl) {
   if (!rawTarget) return null;
   const decoded = decodeHtmlEntities(String(rawTarget).trim());
@@ -318,6 +384,7 @@ function resolveSafeJnuRedirect(rawTarget, currentUrl) {
     const resolved = new URL(decoded, currentUrl);
     if (!['http:', 'https:'].includes(resolved.protocol)) return null;
     if (!isJnuHost(resolved.hostname)) return null;
+    if (LOGOUT_PATH_PATTERN.test(resolved.pathname)) return null;
     if (resolved.href === new URL(currentUrl).href) return null;
     return resolved.href;
   } catch {

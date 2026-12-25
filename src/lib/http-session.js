@@ -148,10 +148,7 @@ export async function withServiceSession(
           if (exchange.ok) continue;
           throw new CliError('LOGIN_REQUIRED', `${host} session expired or redirected to unified authentication.`, {
             hint: loginHint,
-            details: {
-              status: response.status,
-              ...(exchange.attempted ? { reason: exchange.reason } : {})
-            }
+            details: formatExchangeFailureDetails(exchange, { status: response.status })
           });
         }
         throw new CliError('LOGIN_REQUIRED', `${host} session expired or redirected to unified authentication.`, {
@@ -203,22 +200,26 @@ export async function withServiceSession(
       }
 
       if (AUTH_HTML_PATTERN.test(text) || isAuthHtmlPage(text, targetUrl)) {
+        let exchange = null;
         if (attempt === 0 && retryOnCas) {
-          const exchange = await tryCasExchange();
+          exchange = await tryCasExchange();
           if (exchange.ok) continue;
         }
+        const details = formatExchangeFailureDetails(exchange);
         throw new CliError('LOGIN_REQUIRED', `${host} returned a unified-authentication login page.`, {
-          hint: loginHint
+          hint: loginHint,
+          ...(Object.keys(details).length > 0 ? { details } : {})
         });
       }
       if (emptyBodyMeansAuthExpired && text.trim() === '') {
+        let exchange = null;
         if (attempt === 0 && retryOnCas) {
-          const exchange = await tryCasExchange();
+          exchange = await tryCasExchange();
           if (exchange.ok) continue;
         }
         throw new CliError('LOGIN_REQUIRED', `${host} returned an empty response for ${pathname} (session missing or expired).`, {
           hint: loginHint,
-          details: { status: response.status }
+          details: formatExchangeFailureDetails(exchange, { status: response.status })
         });
       }
       throw new CliError('UPSTREAM_CHANGED', `${host} returned non-JSON content for ${pathname} (HTTP ${response.status}).`, {
@@ -282,8 +283,9 @@ export async function withServiceSession(
         }
 
         if (response.status === 401) {
+          let exchange = null;
           if (attempt === 0 && retryOnCas) {
-            const exchange = await tryCasExchange();
+            exchange = await tryCasExchange();
             if (exchange.ok) {
               retryWithCas = true;
               break;
@@ -291,7 +293,7 @@ export async function withServiceSession(
           }
           throw new CliError('LOGIN_REQUIRED', `${host} session expired or redirected to unified authentication.`, {
             hint: loginHint,
-            details: { status: response.status }
+            details: formatExchangeFailureDetails(exchange, { status: response.status })
           });
         }
 
@@ -313,10 +315,7 @@ export async function withServiceSession(
               }
               throw new CliError('LOGIN_REQUIRED', `${host} session expired or redirected to unified authentication.`, {
                 hint: loginHint,
-                details: {
-                  status: response.status,
-                  ...(exchange.attempted ? { reason: exchange.reason } : {})
-                }
+                details: formatExchangeFailureDetails(exchange, { status: response.status })
               });
             }
             throw new CliError('LOGIN_REQUIRED', `${host} session expired or redirected to unified authentication.`, {
@@ -351,20 +350,24 @@ export async function withServiceSession(
 
         const html = await response.text().catch(() => '');
         if (isAuthHtmlPage(html, currentUrl)) {
+          let exchange = null;
           if (attempt === 0 && retryOnCas) {
-            const exchange = await tryCasExchange();
+            exchange = await tryCasExchange();
             if (exchange.ok) {
               retryWithCas = true;
               break;
             }
           }
+          const details = formatExchangeFailureDetails(exchange);
           throw new CliError('LOGIN_REQUIRED', `${host} returned a unified-authentication login page.`, {
-            hint: loginHint
+            hint: loginHint,
+            ...(Object.keys(details).length > 0 ? { details } : {})
           });
         }
         if (emptyBodyMeansAuthExpired && html.trim() === '') {
+          let exchange = null;
           if (attempt === 0 && retryOnCas) {
-            const exchange = await tryCasExchange();
+            exchange = await tryCasExchange();
             if (exchange.ok) {
               retryWithCas = true;
               break;
@@ -372,7 +375,7 @@ export async function withServiceSession(
           }
           throw new CliError('LOGIN_REQUIRED', `${host} returned an empty response for ${pathname} (session missing or expired).`, {
             hint: loginHint,
-            details: { status: response.status }
+            details: formatExchangeFailureDetails(exchange, { status: response.status })
           });
         }
         return { html, url: currentUrl, status: response.status };
@@ -439,8 +442,9 @@ export async function withServiceSession(
         }
 
         if (response.status === 401) {
+          let exchange = null;
           if (attempt === 0 && retryOnCas) {
-            const exchange = await tryCasExchange();
+            exchange = await tryCasExchange();
             if (exchange.ok) {
               retryWithCas = true;
               break;
@@ -448,7 +452,7 @@ export async function withServiceSession(
           }
           throw new CliError('LOGIN_REQUIRED', `${host} session expired or redirected to unified authentication.`, {
             hint: loginHint,
-            details: { status: response.status }
+            details: formatExchangeFailureDetails(exchange, { status: response.status })
           });
         }
 
@@ -470,10 +474,7 @@ export async function withServiceSession(
               }
               throw new CliError('LOGIN_REQUIRED', `${host} session expired or redirected to unified authentication.`, {
                 hint: loginHint,
-                details: {
-                  status: response.status,
-                  ...(exchange.attempted ? { reason: exchange.reason } : {})
-                }
+                details: formatExchangeFailureDetails(exchange, { status: response.status })
               });
             }
             throw new CliError('LOGIN_REQUIRED', `${host} session expired or redirected to unified authentication.`, {
@@ -525,22 +526,26 @@ export async function withServiceSession(
         if (isHtml) {
           const snippet = buffer.subarray(0, 8192).toString('utf8');
           if (isAuthHtmlPage(snippet, currentUrl)) {
+            let exchange = null;
             if (attempt === 0 && retryOnCas) {
-              const exchange = await tryCasExchange();
+              exchange = await tryCasExchange();
               if (exchange.ok) {
                 retryWithCas = true;
                 break;
               }
             }
+            const details = formatExchangeFailureDetails(exchange);
             throw new CliError('LOGIN_REQUIRED', `${host} returned a unified-authentication login page instead of the file.`, {
-              hint: loginHint
+              hint: loginHint,
+              ...(Object.keys(details).length > 0 ? { details } : {})
             });
           }
         }
 
         if (emptyBodyMeansAuthExpired && buffer.length === 0) {
+          let exchange = null;
           if (attempt === 0 && retryOnCas) {
-            const exchange = await tryCasExchange();
+            exchange = await tryCasExchange();
             if (exchange.ok) {
               retryWithCas = true;
               break;
@@ -548,7 +553,7 @@ export async function withServiceSession(
           }
           throw new CliError('LOGIN_REQUIRED', `${host} returned an empty response for ${pathname} (session missing or expired).`, {
             hint: loginHint,
-            details: { status: response.status }
+            details: formatExchangeFailureDetails(exchange, { status: response.status })
           });
         }
 
@@ -599,7 +604,17 @@ export async function withServiceSession(
       persist: false
     });
     if (!sso?.ok) {
-      return { attempted: true, ok: false, reason: sso?.reason ?? 'browser-sso-failed', viaBrowser: true };
+      return {
+        attempted: true,
+        ok: false,
+        reason: sso?.reason ?? 'browser-sso-failed',
+        ...(sso?.finalHost ? { finalHost: sso.finalHost, browserFinalHost: sso.finalHost } : {}),
+        ...(sso?.finalPath ? { finalPath: sso.finalPath, browserFinalPath: sso.finalPath } : {}),
+        ...(Array.isArray(sso?.cookieNames) ? { browserCookieNames: sso.cookieNames } : {}),
+        ...(Array.isArray(sso?.storageKeys) ? { browserStorageKeys: sso.storageKeys } : {}),
+        ...(Array.isArray(sso?.observedPaths) ? { browserObservedPaths: sso.observedPaths } : {}),
+        viaBrowser: true
+      };
     }
     if (Array.isArray(sso.cookies)) {
       jar.replaceCookies(sso.cookies);
@@ -675,6 +690,21 @@ export async function withServiceSession(
             ) {
               const fallback = await tryBrowserSsoFallback();
               if (fallback.ok) return fallback;
+              const mergedDetails = formatExchangeFailureDetails(
+                {
+                  attempted: true,
+                  reason: fallback.reason,
+                  httpReason: 'after-cas-exchange-failed',
+                  ...(Array.isArray(httpResult.hopTrace) ? { httpTrace: httpResult.hopTrace } : {}),
+                  ...(fallback.browserFinalHost ? { browserFinalHost: fallback.browserFinalHost } : {}),
+                  ...(fallback.browserFinalPath ? { browserFinalPath: fallback.browserFinalPath } : {}),
+                  ...(Array.isArray(fallback.browserCookieNames) ? { browserCookieNames: fallback.browserCookieNames } : {}),
+                  ...(Array.isArray(fallback.browserStorageKeys) ? { browserStorageKeys: fallback.browserStorageKeys } : {}),
+                  ...(Array.isArray(fallback.browserObservedPaths) ? { browserObservedPaths: fallback.browserObservedPaths } : {})
+                },
+                error.details && typeof error.details === 'object' ? error.details : {}
+              );
+              error.details = mergedDetails;
             }
             throw error;
           }
@@ -687,13 +717,32 @@ export async function withServiceSession(
       const fallback = await tryBrowserSsoFallback();
       if (fallback.ok) return fallback;
       if (httpResult) {
-        return { attempted: true, ...httpResult, browserSsoReason: fallback.reason };
+        return {
+          attempted: true,
+          ...httpResult,
+          reason: fallback.reason ?? httpResult.reason,
+          httpReason: httpResult.reason,
+          ...(httpResult.status !== undefined ? { httpStatus: httpResult.status } : {}),
+          ...(Array.isArray(httpResult.hopTrace) ? { httpTrace: httpResult.hopTrace } : {}),
+          ...(fallback.browserFinalHost ? { browserFinalHost: fallback.browserFinalHost } : {}),
+          ...(fallback.browserFinalPath ? { browserFinalPath: fallback.browserFinalPath } : {}),
+          ...(Array.isArray(fallback.browserCookieNames) ? { browserCookieNames: fallback.browserCookieNames } : {}),
+          ...(Array.isArray(fallback.browserStorageKeys) ? { browserStorageKeys: fallback.browserStorageKeys } : {}),
+          ...(Array.isArray(fallback.browserObservedPaths) ? { browserObservedPaths: fallback.browserObservedPaths } : {}),
+          browserSsoReason: fallback.reason
+        };
       }
       return fallback;
     }
 
     if (httpResult) {
-      return { attempted: true, ...httpResult };
+      return {
+        attempted: true,
+        ...httpResult,
+        httpReason: httpResult.reason,
+        ...(httpResult.status !== undefined ? { httpStatus: httpResult.status } : {}),
+        ...(Array.isArray(httpResult.hopTrace) ? { httpTrace: httpResult.hopTrace } : {})
+      };
     }
     return { attempted: false, ok: false, reason: 'already-exchanged' };
   }
@@ -705,7 +754,7 @@ export async function withServiceSession(
         if (!exchange.ok) {
           throw new CliError('LOGIN_REQUIRED', `Failed to establish ${host} session via unified authentication.`, {
             hint: loginHint,
-            details: { reason: exchange.reason }
+            details: formatExchangeFailureDetails(exchange)
           });
         }
       } else {
@@ -732,6 +781,63 @@ export async function withServiceSession(
       }).catch(() => {});
     }
   }
+}
+
+function sanitizeDiagnosticPath(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  const stripped = text.split(/[?#]/)[0].replace(/;[^/]*/g, '');
+  return stripped || null;
+}
+
+function sanitizeNameList(values) {
+  if (!Array.isArray(values)) return [];
+  const out = [];
+  for (const item of values) {
+    const name = String(item ?? '').split(/[=\r\n]/)[0].trim();
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+function formatExchangeFailureDetails(exchange, extra = {}) {
+  const details = { ...extra };
+  if (!exchange || typeof exchange !== 'object') return details;
+  if (exchange.attempted && exchange.reason) details.reason = exchange.reason;
+  if (exchange.httpReason) details.httpReason = exchange.httpReason;
+  if (exchange.httpStatus !== undefined) details.httpStatus = exchange.httpStatus;
+  if (Array.isArray(exchange.httpTrace) && exchange.httpTrace.length > 0) {
+    const cleanedTrace = exchange.httpTrace
+      .map((entry) => sanitizeDiagnosticPath(entry))
+      .filter(Boolean);
+    if (cleanedTrace.length > 0) details.httpTrace = cleanedTrace;
+  }
+  if (exchange.browserFinalHost) details.browserFinalHost = String(exchange.browserFinalHost).trim();
+  if (exchange.browserFinalPath) {
+    const cleanedPath = sanitizeDiagnosticPath(exchange.browserFinalPath);
+    if (cleanedPath) details.browserFinalPath = cleanedPath;
+  }
+  const cookieNames = sanitizeNameList(exchange.browserCookieNames);
+  if (cookieNames.length > 0) details.browserCookieNames = cookieNames;
+  const storageKeys = sanitizeNameList(exchange.browserStorageKeys);
+  if (storageKeys.length > 0) details.browserStorageKeys = storageKeys;
+  if (Array.isArray(exchange.browserObservedPaths) && exchange.browserObservedPaths.length > 0) {
+    const cleanedObserved = exchange.browserObservedPaths
+      .map((entry) => {
+        const clean = sanitizeDiagnosticPath(entry);
+        return clean
+          ? clean
+              .replace(
+                /^(\/xsxkapp\/sys\/xsxkapp\/student\/)(?!(?:register|xkxf|index)\.do$)[^/]+(\.do)$/i,
+                '$1<id>$2'
+              )
+              .replace(/\d{6,}/g, '<id>')
+          : null;
+      })
+      .filter(Boolean);
+    if (cleanedObserved.length > 0) details.browserObservedPaths = cleanedObserved;
+  }
+  return details;
 }
 
 function normalizeResponseHeaders(headers) {

@@ -116,7 +116,8 @@ test('hasCasSession, hasHostSession, and exchangeCasTicket manage direct-to-ICAS
   assert.deepEqual(loginNeeded, {
     ok: false,
     reason: 'cas-login-required',
-    finalUrl: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fnew%2Findex.html'
+    finalUrl: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fnew%2Findex.html',
+    hopTrace: ['jw.jnu.edu.cn/new/index.html', 'icas.jnu.edu.cn/cas/login']
   });
 
   const externalBlocked = await exchangeCasTicket(new CookieJar([casCookie]), JWXT_LOGIN_URL, {

@@ -12,6 +12,7 @@ import { loadState, saveState } from './state.js';
 
 const JWXT_ORIGIN = 'https://jw.jnu.edu.cn';
 const JWXT_USER_INFO_PATH = '/jsonp/userDesktopInfo.json';
+const JWXT_SSO_ENTRY_URL = `${JWXT_ORIGIN}/jwapp/sys/wdkb/*default/index.do`;
 const VALID_SAME_SITE = new Set(['Strict', 'Lax', 'None']);
 
 /**
@@ -84,7 +85,11 @@ export async function hydrateContextCookies(context, state, { excludeHost = null
   }
 }
 
-export async function waitForSession(context, page, { targetUrl = null, timeoutMs, failFastOnLoginForm = false } = {}) {
+export async function waitForSession(
+  context,
+  page,
+  { targetUrl = null, timeoutMs, failFastOnLoginForm = false, jwxkObserver = null } = {}
+) {
   const deadline = Date.now() + timeoutMs;
   const targetHost = targetUrl ? safeHost(targetUrl) : null;
   const jwxtHost = safeHost(JWXT_ORIGIN);
@@ -92,6 +97,8 @@ export async function waitForSession(context, page, { targetUrl = null, timeoutM
   let closed = false;
   let jwxkAppPolls = 0;
   let jwxkTokenOnlyPolls = 0;
+  let jwxkRootPolls = 0;
+  let jwxkDomFollowed = false;
   let authFormPolls = 0;
   context.once('close', () => { closed = true; });
 
@@ -104,6 +111,7 @@ export async function waitForSession(context, page, { targetUrl = null, timeoutM
     if (currentHost !== 'jwxk.jnu.edu.cn') {
       jwxkAppPolls = 0;
       jwxkTokenOnlyPolls = 0;
+      jwxkRootPolls = 0;
     }
 
     if (!targetHost) {
@@ -161,14 +169,24 @@ export async function waitForSession(context, page, { targetUrl = null, timeoutM
           // keep waiting
         }
       } else if (targetHost === 'jwxk.jnu.edu.cn' && currentHost === 'jwxk.jnu.edu.cn') {
+        const allCookies = await context.cookies().catch(() => []);
+        const observed = jwxkObserver?.getSession?.() ?? null;
         const storage = await readJwxkStorageFromPage(page);
-        if (storage?.token && storage?.studentCode) {
+        const cookieMeta = readJwxkCookieHints(allCookies);
+        const merged = mergeJwxkMeta(observed, storage, cookieMeta);
+
+        if (merged?.token && merged?.studentCode) {
           return 'authenticated';
         }
-        if (storage?.token && !storage.studentCode) {
+        if (merged?.token && !merged.studentCode) {
           await sleep(800);
           if (closed || page.isClosed()) return 'closed';
-          const afterWait = await readJwxkStorageFromPage(page);
+          const freshCookies = await context.cookies().catch(() => []);
+          const afterWait = mergeJwxkMeta(
+            jwxkObserver?.getSession?.() ?? null,
+            await readJwxkStorageFromPage(page),
+            readJwxkCookieHints(freshCookies)
+          );
           if (afterWait?.token && afterWait?.studentCode) {
             return 'authenticated';
           }
@@ -179,20 +197,47 @@ export async function waitForSession(context, page, { targetUrl = null, timeoutM
         } else {
           jwxkTokenOnlyPolls = 0;
         }
+
+        if (
+          safePathname(page.url()) === '/'
+          && !jwxkDomFollowed
+          && !merged?.token
+          && !(jwxkObserver?.hasObservedXsxkapp?.())
+          && hasHostSession(allCookies, 'jwxk.jnu.edu.cn', { exactHost: true })
+        ) {
+          const loginPage = await isCasLoginPage(page);
+          if (loginPage === false) {
+            jwxkRootPolls += 1;
+            if (jwxkRootPolls >= 3) {
+              jwxkDomFollowed = true;
+              const appLink = await findJwxkAppLinkInDom(page);
+              if (appLink && typeof page.goto === 'function') {
+                await page.goto(appLink, { waitUntil: 'domcontentloaded', timeout: 10000 }).catch(() => {});
+                continue;
+              }
+            }
+          }
+        } else if (safePathname(page.url()) !== '/') {
+          jwxkRootPolls = 0;
+        }
+
         if (isJwxkAppUrl(page.url())) {
-          const allCookies = await context.cookies().catch(() => []);
           if (hasHostSession(allCookies, 'jwxk.jnu.edu.cn', { exactHost: true })) {
             await sleep(800);
             if (closed || page.isClosed()) return 'closed';
             if (safeHost(page.url()) === 'jwxk.jnu.edu.cn' && isJwxkAppUrl(page.url())) {
-              const afterWait = await readJwxkStorageFromPage(page);
+              const freshCookies = await context.cookies().catch(() => []);
+              const afterWait = mergeJwxkMeta(
+                jwxkObserver?.getSession?.() ?? null,
+                await readJwxkStorageFromPage(page),
+                readJwxkCookieHints(freshCookies)
+              );
               if (afterWait?.token && afterWait?.studentCode) {
                 return 'authenticated';
               }
               if (afterWait?.studentCode) {
                 try {
-                  const jwxkCookies = await context.cookies(['https://jwxk.jnu.edu.cn']).catch(() => []);
-                  const cookieToken = jwxkCookies.find((c) => c?.name === 'token' && c.value)?.value ?? null;
+                  const cookieToken = afterWait.token ?? readJwxkCookieHints(freshCookies)?.token ?? null;
                   const response = await context.request.get(
                     `https://jwxk.jnu.edu.cn/xsxkapp/sys/xsxkapp/student/${encodeURIComponent(afterWait.studentCode)}.do?timestamp=${Date.now()}`,
                     {
@@ -388,29 +433,153 @@ export async function waitForSession(context, page, { targetUrl = null, timeoutM
   return 'timeout';
 }
 
-export async function extractJwxkSession(context) {
-  let pages = [];
-  try {
-    pages = context.pages();
-  } catch {
-    return null;
-  }
+/**
+ * Passive Playwright network observer for jwxk.jnu.edu.cn.
+ * Makes zero extra requests; captures token + studentCode from natural browser
+ * XHR/fetch traffic (`register.do`, `student/<xh>.do`, `token` header) and
+ * records redacted `/xsxkapp/...` paths for zero-PII diagnostics.
+ */
+export function createJwxkSessionObserver(context) {
   let token = null;
   let studentCode = null;
+  const observedPaths = [];
+  const observedSet = new Set();
+  const pending = new Set();
+  let detached = false;
+
+  const recordPath = (pathname) => {
+    if (!pathname || !pathname.toLowerCase().startsWith('/xsxkapp/')) return;
+    if (observedPaths.length >= 20) return;
+    const redacted = redactJwxkObservedPath(pathname);
+    if (!redacted || observedSet.has(redacted)) return;
+    observedSet.add(redacted);
+    observedPaths.push(redacted);
+  };
+
+  const onRequest = (request) => {
+    try {
+      const urlString = typeof request?.url === 'function' ? request.url() : '';
+      const parsed = new URL(urlString);
+      if (parsed.hostname.toLowerCase() !== 'jwxk.jnu.edu.cn') return;
+      const pathname = parsed.pathname.replace(/;[^/]*/g, '');
+      recordPath(pathname);
+
+      const headers = typeof request.headers === 'function' ? request.headers() : null;
+      const hdrToken = normalizeStoredString(readHeaderCaseInsensitive(headers, 'token'));
+      if (hdrToken) token = hdrToken;
+
+      const pathCode = extractStudentCodeFromJwxkPath(pathname);
+      if (pathCode) studentCode = pathCode;
+    } catch {
+      // ignore malformed/transient request events
+    }
+  };
+
+  const onResponse = (response) => {
+    try {
+      const urlString = typeof response?.url === 'function' ? response.url() : '';
+      const parsed = new URL(urlString);
+      if (parsed.hostname.toLowerCase() !== 'jwxk.jnu.edu.cn') return;
+      const pathname = parsed.pathname.replace(/;[^/]*/g, '');
+      recordPath(pathname);
+
+      const status = typeof response.status === 'function' ? response.status() : 0;
+      if (status !== 200) return;
+
+      const isRegister = /^\/xsxkapp\/sys\/xsxkapp\/student\/register\.do$/i.test(pathname);
+      const pathCode = !isRegister ? extractStudentCodeFromJwxkPath(pathname) : null;
+      if (pathCode) studentCode = pathCode;
+      if (!isRegister && !pathCode) return;
+
+      const task = (async () => {
+        const json = typeof response.json === 'function'
+          ? await response.json().catch(() => null)
+          : null;
+        if (!json || typeof json !== 'object') return;
+        if (json.code !== '1' && json.code !== 1) return;
+        const data = json.data;
+        if (!data || typeof data !== 'object') return;
+        if (isRegister) {
+          const freshToken = normalizeStoredString(data.token);
+          const freshCode = normalizeStudentCode(
+            data.number ?? data.code ?? data.studentCode ?? data.xh
+          );
+          if (freshToken) token = freshToken;
+          if (freshCode) studentCode = freshCode;
+        } else {
+          const freshCode = normalizeStudentCode(
+            data.code ?? data.number ?? data.studentCode ?? data.xh
+          );
+          if (freshCode) studentCode = freshCode;
+        }
+      })().catch(() => {}).finally(() => {
+        pending.delete(task);
+      });
+      pending.add(task);
+    } catch {
+      // ignore malformed/transient response events
+    }
+  };
+
+  if (typeof context?.on === 'function') {
+    context.on('request', onRequest);
+    context.on('response', onResponse);
+  }
+
+  return {
+    getSession() {
+      if (!token && !studentCode) return null;
+      return { token, studentCode };
+    },
+    getObservedPaths() {
+      return [...observedPaths];
+    },
+    hasObservedXsxkapp() {
+      return observedPaths.length > 0;
+    },
+    async flush() {
+      if (pending.size === 0) return;
+      await Promise.allSettled([...pending]);
+    },
+    detach() {
+      if (detached) return;
+      detached = true;
+      if (typeof context?.off === 'function') {
+        context.off('request', onRequest);
+        context.off('response', onResponse);
+      } else if (typeof context?.removeListener === 'function') {
+        context.removeListener('request', onRequest);
+        context.removeListener('response', onResponse);
+      }
+    }
+  };
+}
+
+export async function extractJwxkSession(context, { observed = null } = {}) {
+  let token = normalizeStoredString(observed?.token);
+  let studentCode = normalizeStudentCode(observed?.studentCode);
+  let pages = [];
+  try {
+    pages = typeof context?.pages === 'function' ? context.pages() : [];
+  } catch {
+    pages = [];
+  }
   for (const candidatePage of pages) {
-    if (!candidatePage || candidatePage.isClosed()) continue;
+    if (!candidatePage || (typeof candidatePage.isClosed === 'function' && candidatePage.isClosed())) continue;
     if (safeHost(candidatePage.url()) !== 'jwxk.jnu.edu.cn') continue;
     const meta = await readJwxkStorageFromPage(candidatePage);
     if (!meta) continue;
-    if (meta.token && meta.studentCode) {
-      return {
-        token: meta.token,
-        studentCode: meta.studentCode,
-        savedAt: new Date().toISOString()
-      };
-    }
     if (!token && meta.token) token = meta.token;
     if (!studentCode && meta.studentCode) studentCode = meta.studentCode;
+    if (token && studentCode) break;
+  }
+  if (!token || !studentCode) {
+    const allCookies = typeof context?.cookies === 'function'
+      ? await context.cookies().catch(() => [])
+      : [];
+    const cookieMeta = readJwxkCookieHints(allCookies);
+    if (!token && cookieMeta?.token) token = cookieMeta.token;
+    if (!studentCode && cookieMeta?.studentCode) studentCode = cookieMeta.studentCode;
   }
   if (!token && !studentCode) return null;
   return {
@@ -458,7 +627,11 @@ export async function exportSession(
   for (const cookie of storage?.cookies ?? []) {
     if (!cookie || typeof cookie.name !== 'string' || typeof cookie.domain !== 'string') continue;
     if (typeof cookie.expires === 'number' && cookie.expires >= 0 && cookie.expires <= nowSeconds) continue;
-    if (!isJnuHost(normalizeDomain(cookie.domain))) continue;
+    const normalized = normalizeDomain(cookie.domain);
+    if (!isJnuHost(normalized)) continue;
+    if (replaceAll && !isUnifiedAuthExportCookie(cookie, normalized)) {
+      continue;
+    }
     merged.set(cookieKey(cookie), cookie);
   }
 
@@ -489,6 +662,26 @@ export async function exportSession(
   };
 }
 
+export function resolveBrowserSsoEntryUrl(service, entryUrl = null) {
+  const serviceUrl = safeResolveServiceTarget(service);
+  if (!serviceUrl) return { ok: false, reason: 'invalid-service' };
+  const targetHostname = safeHostname(serviceUrl);
+  const normalizedService = String(service ?? '').trim().toLowerCase();
+  let targetUrl = normalizedService === 'jwxt' ? JWXT_SSO_ENTRY_URL : serviceUrl;
+  if (entryUrl !== null && entryUrl !== undefined && String(entryUrl).trim() !== '') {
+    try {
+      const parsedOverride = new URL(String(entryUrl).trim());
+      if (parsedOverride.protocol !== 'https:' || parsedOverride.hostname.toLowerCase() !== targetHostname) {
+        return { ok: false, reason: 'invalid-entry-url' };
+      }
+      targetUrl = parsedOverride.href;
+    } catch {
+      return { ok: false, reason: 'invalid-entry-url' };
+    }
+  }
+  return { ok: true, targetUrl, targetHostname, normalizedService };
+}
+
 /**
  * Perform a single silent headless SSO pass for a named JNU service using the
  * already-saved ICAS session cookies (CASTGC). Never bypasses login or CAPTCHA;
@@ -496,6 +689,7 @@ export async function exportSession(
  */
 export async function silentBrowserSso({
   service,
+  entryUrl = null,
   state,
   browser,
   timeoutMs = 20000,
@@ -505,10 +699,11 @@ export async function silentBrowserSso({
     return { ok: false, reason: 'browser-sso-disabled' };
   }
 
-  const targetUrl = safeResolveServiceTarget(service);
-  if (!targetUrl) {
-    return { ok: false, reason: 'invalid-service' };
+  const resolvedTarget = resolveBrowserSsoEntryUrl(service, entryUrl);
+  if (!resolvedTarget.ok) {
+    return resolvedTarget;
   }
+  const { targetUrl, targetHostname, normalizedService } = resolvedTarget;
 
   const baseState = state ?? await loadState().catch(() => null);
   if (!hasCasSession(baseState?.cookies ?? [])) {
@@ -532,7 +727,7 @@ export async function silentBrowserSso({
   }
 
   const { context } = launched;
-  const targetHostname = safeHostname(targetUrl);
+  const jwxkObserver = normalizedService === 'jwxk' ? createJwxkSessionObserver(context) : null;
   try {
     await hydrateContextCookies(context, baseState, { excludeHost: targetHostname });
     const page = context.pages()[0] ?? await context.newPage();
@@ -544,17 +739,26 @@ export async function silentBrowserSso({
     const outcome = await waitForSession(context, page, {
       targetUrl,
       timeoutMs,
-      failFastOnLoginForm: true
+      failFastOnLoginForm: true,
+      jwxkObserver
     });
+    await jwxkObserver?.flush?.();
     if (outcome !== 'authenticated') {
+      const extraDiagnostics = normalizedService === 'jwxk'
+        ? await collectJwxkFailureDiagnostics(context, page, jwxkObserver)
+        : null;
       return {
         ok: false,
         reason: outcome === 'login-required' ? 'cas-login-required' : outcome,
-        finalHost: safeHost(page.url())
+        finalHost: safeHost(page.url()),
+        finalPath: safePathname(page.url()),
+        ...(extraDiagnostics ?? {})
       };
     }
 
-    const jwxk = service === 'jwxk' ? await extractJwxkSession(context) : null;
+    const jwxk = normalizedService === 'jwxk'
+      ? await extractJwxkSession(context, { observed: jwxkObserver?.getSession?.() })
+      : null;
     const exported = await exportSession(context, launched.browser.id, {
       service,
       targetHost: targetHostname,
@@ -573,6 +777,7 @@ export async function silentBrowserSso({
       viaBrowser: true
     };
   } finally {
+    jwxkObserver?.detach?.();
     await context.close().catch(() => {});
   }
 }
@@ -599,47 +804,329 @@ async function isCasLoginPage(page) {
   }
 }
 
-async function readJwxkStorageFromPage(page) {
-  try {
-    const raw = await page.evaluate(() => ({
-      token: window.sessionStorage?.getItem('token') || window.localStorage?.getItem('token') || null,
-      studentCode: window.sessionStorage?.getItem('studentCode') || window.localStorage?.getItem('studentCode') || null,
-      studentInfo: window.sessionStorage?.getItem('studentInfo') || window.localStorage?.getItem('studentInfo') || null
-    }));
-    return parseJwxkStorage(raw);
-  } catch {
-    return null;
-  }
-}
-
-function parseJwxkStorage(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const token = normalizeStoredString(raw.token);
-  let studentCode = normalizeStoredString(raw.studentCode);
-  if (!studentCode && raw.studentInfo) {
-    let info = raw.studentInfo;
-    if (typeof info === 'string') {
-      try {
-        info = JSON.parse(info);
-      } catch {
-        info = null;
-      }
-    }
-    if (info && typeof info === 'object') {
-      studentCode = normalizeStoredString(
-        info.code
-          ?? info.number
-          ?? info.studentCode
-          ?? info.xh
-          ?? info.data?.code
-          ?? info.data?.number
-          ?? info.data?.studentCode
-          ?? info.data?.xh
-      );
+export async function readJwxkStorageFromPage(page) {
+  const targets = collectJwxkEvalTargets(page);
+  let token = null;
+  let studentCode = null;
+  for (const target of targets) {
+    try {
+      const raw = await target.evaluate(() => {
+        const collect = (store) => {
+          const out = [];
+          if (!store) return out;
+          try {
+            for (let i = 0; i < store.length; i += 1) {
+              const key = store.key(i);
+              if (typeof key === 'string') {
+                out.push([key, store.getItem(key)]);
+              }
+            }
+          } catch {
+            // ignore storage security errors
+          }
+          return out;
+        };
+        return {
+          token: window.sessionStorage?.getItem('token') || window.localStorage?.getItem('token') || null,
+          studentCode: window.sessionStorage?.getItem('studentCode') || window.localStorage?.getItem('studentCode') || null,
+          studentInfo: window.sessionStorage?.getItem('studentInfo') || window.localStorage?.getItem('studentInfo') || null,
+          entries: [...collect(window.sessionStorage), ...collect(window.localStorage)]
+        };
+      });
+      const parsed = parseJwxkStorage(raw);
+      if (!parsed) continue;
+      if (!token && parsed.token) token = parsed.token;
+      if (!studentCode && parsed.studentCode) studentCode = parsed.studentCode;
+      if (token && studentCode) break;
+    } catch {
+      // skip detached/cross-origin frame
     }
   }
   if (!token && !studentCode) return null;
   return { token, studentCode };
+}
+
+function collectJwxkEvalTargets(page) {
+  if (!page) return [];
+  if (typeof page.frames === 'function') {
+    const frames = [];
+    try {
+      for (const frame of page.frames()) {
+        if (!frame || typeof frame.evaluate !== 'function') continue;
+        const frameUrl = typeof frame.url === 'function' ? frame.url() : '';
+        if (safeHost(frameUrl) === 'jwxk.jnu.edu.cn') {
+          frames.push(frame);
+        }
+      }
+    } catch {
+      // fall through
+    }
+    if (frames.length > 0) return frames;
+  }
+  return typeof page.evaluate === 'function' ? [page] : [];
+}
+
+function parseJwxkStorage(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  let token = normalizeStoredString(raw.token);
+  let studentCode = normalizeStudentCode(raw.studentCode);
+  if (!studentCode && raw.studentInfo) {
+    const fromInfo = extractFromJwxkObject(raw.studentInfo, { allowCodeFallback: true });
+    if (!token && fromInfo.token) token = fromInfo.token;
+    if (!studentCode && fromInfo.studentCode) studentCode = fromInfo.studentCode;
+  }
+
+  if (Array.isArray(raw.entries) && (!token || !studentCode)) {
+    for (const pair of raw.entries) {
+      if (!Array.isArray(pair) || pair.length < 2) continue;
+      const key = String(pair[0] ?? '').trim();
+      const lowerKey = key.toLowerCase();
+      const rawVal = pair[1];
+      if (rawVal === undefined || rawVal === null) continue;
+      const valText = String(rawVal).trim();
+      if (!valText) continue;
+
+      if (!token && isJwxkTokenKey(lowerKey) && !valText.startsWith('{') && !valText.startsWith('[')) {
+        const candidate = normalizeStoredString(valText);
+        if (candidate && candidate !== 'true' && candidate !== 'false') {
+          token = candidate;
+        }
+      }
+      if (!studentCode && isJwxkStudentCodeKey(lowerKey) && !valText.startsWith('{') && !valText.startsWith('[')) {
+        const candidate = normalizeStudentCode(valText);
+        if (candidate) {
+          studentCode = candidate;
+        }
+      }
+      if ((!token || !studentCode) && valText.startsWith('{')) {
+        const allowCodeFallback = /student|user|info|batch|xsxk|auth|login/i.test(lowerKey);
+        const extracted = extractFromJwxkObject(valText, { allowCodeFallback });
+        if (!token && extracted.token) token = extracted.token;
+        if (!studentCode && extracted.studentCode) studentCode = extracted.studentCode;
+      }
+      if (token && studentCode) break;
+    }
+  }
+
+  if (!token && !studentCode) return null;
+  return { token, studentCode };
+}
+
+function extractFromJwxkObject(value, { allowCodeFallback = false } = {}) {
+  let obj = value;
+  if (typeof obj === 'string') {
+    try {
+      obj = JSON.parse(obj);
+    } catch {
+      return { token: null, studentCode: null };
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    return { token: null, studentCode: null };
+  }
+  const token = normalizeStoredString(obj.token ?? obj.data?.token);
+  const hasStudentSignals = allowCodeFallback
+    || Array.isArray(obj.electiveBatchList)
+    || Array.isArray(obj.data?.electiveBatchList)
+    || Boolean(obj.campusName ?? obj.collegeName ?? obj.data?.campusName ?? obj.data?.collegeName);
+
+  const explicitCode = normalizeStudentCode(
+    obj.studentCode ?? obj.xh ?? obj.data?.studentCode ?? obj.data?.xh
+  );
+  const fallbackCode = hasStudentSignals
+    ? normalizeStudentCode(obj.code ?? obj.number ?? obj.data?.code ?? obj.data?.number)
+    : null;
+  return {
+    token,
+    studentCode: explicitCode ?? fallbackCode
+  };
+}
+
+function isJwxkTokenKey(lowerKey) {
+  return lowerKey === 'token'
+    || lowerKey === 'access_token'
+    || lowerKey === 'accesstoken'
+    || lowerKey === 'xsxktoken'
+    || lowerKey === 'xktoken'
+    || lowerKey.endsWith('_token')
+    || lowerKey.endsWith('-token');
+}
+
+function isJwxkStudentCodeKey(lowerKey) {
+  return lowerKey === 'studentcode'
+    || lowerKey === 'student_code'
+    || lowerKey === 'xh'
+    || lowerKey === 'studentno'
+    || lowerKey === 'student_no'
+    || lowerKey === 'stucode';
+}
+
+function normalizeStudentCode(value) {
+  const text = normalizeStoredString(value);
+  if (!text) return null;
+  const lower = text.toLowerCase();
+  if (lower === 'true' || lower === 'false' || text.length < 4 || /\s/.test(text)) {
+    return null;
+  }
+  return text;
+}
+
+function readJwxkCookieHints(cookies = []) {
+  const nowSeconds = Date.now() / 1000;
+  let token = null;
+  let studentCode = null;
+  for (const cookie of cookies ?? []) {
+    if (!cookie || typeof cookie.name !== 'string') continue;
+    if (normalizeDomain(cookie.domain) !== 'jwxk.jnu.edu.cn') continue;
+    if (typeof cookie.expires === 'number' && cookie.expires >= 0 && cookie.expires <= nowSeconds) continue;
+    const lowerName = cookie.name.trim().toLowerCase();
+    if (!token && isJwxkTokenKey(lowerName)) {
+      const val = normalizeStoredString(cookie.value);
+      if (val && val !== 'true' && val !== 'false') token = val;
+    } else if (!studentCode && isJwxkStudentCodeKey(lowerName)) {
+      const val = normalizeStudentCode(cookie.value);
+      if (val) studentCode = val;
+    }
+  }
+  if (!token && !studentCode) return null;
+  return { token, studentCode };
+}
+
+function mergeJwxkMeta(...sources) {
+  let token = null;
+  let studentCode = null;
+  for (const src of sources) {
+    if (!src) continue;
+    if (!token && src.token) token = src.token;
+    if (!studentCode && src.studentCode) studentCode = src.studentCode;
+  }
+  if (!token && !studentCode) return null;
+  return { token, studentCode };
+}
+
+async function findJwxkAppLinkInDom(page) {
+  const targets = collectJwxkEvalTargets(page);
+  for (const target of targets) {
+    try {
+      const rawHref = await target.evaluate(() => {
+        const anchor = document.querySelector('a[href*="/xsxkapp/"]');
+        if (anchor) {
+          const href = anchor.getAttribute('href');
+          if (href) return href;
+        }
+        const iframe = document.querySelector('iframe[src*="/xsxkapp/"]');
+        if (iframe) {
+          const src = iframe.getAttribute('src');
+          if (src) return src;
+        }
+        return null;
+      });
+      if (!rawHref) continue;
+      const base = typeof target.url === 'function' ? target.url() : page.url();
+      const resolved = new URL(String(rawHref).trim(), base);
+      if (
+        resolved.protocol === 'https:'
+        && resolved.hostname.toLowerCase() === 'jwxk.jnu.edu.cn'
+        && resolved.pathname.toLowerCase().startsWith('/xsxkapp/')
+      ) {
+        return resolved.href;
+      }
+    } catch {
+      // ignore evaluation errors
+    }
+  }
+  return null;
+}
+
+export async function collectJwxkFailureDiagnostics(context, page, jwxkObserver) {
+  const nowSeconds = Date.now() / 1000;
+  const allCookies = typeof context?.cookies === 'function'
+    ? await context.cookies().catch(() => [])
+    : [];
+  const cookieNameSet = new Set();
+  for (const cookie of allCookies) {
+    if (!cookie || typeof cookie.name !== 'string') continue;
+    if (normalizeDomain(cookie.domain) !== 'jwxk.jnu.edu.cn') continue;
+    if (typeof cookie.expires === 'number' && cookie.expires >= 0 && cookie.expires <= nowSeconds) continue;
+    const name = cookie.name.trim();
+    if (name) cookieNameSet.add(name);
+  }
+
+  const storageKeySet = new Set();
+  for (const target of collectJwxkEvalTargets(page)) {
+    try {
+      const keys = await target.evaluate(() => {
+        const out = [];
+        for (const store of [window.sessionStorage, window.localStorage]) {
+          if (!store) continue;
+          try {
+            for (let i = 0; i < store.length; i += 1) {
+              const k = store.key(i);
+              if (typeof k === 'string' && k.trim()) out.push(k.trim());
+            }
+          } catch {
+            // ignore
+          }
+        }
+        return out;
+      });
+      if (Array.isArray(keys)) {
+        for (const k of keys) {
+          if (typeof k === 'string' && k.trim()) storageKeySet.add(k.trim());
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const cookieNames = [...cookieNameSet].sort();
+  const storageKeys = [...storageKeySet].sort();
+  const observedPaths = typeof jwxkObserver?.getObservedPaths === 'function'
+    ? jwxkObserver.getObservedPaths()
+    : [];
+
+  return {
+    ...(cookieNames.length > 0 ? { cookieNames } : {}),
+    ...(storageKeys.length > 0 ? { storageKeys } : {}),
+    ...(observedPaths.length > 0 ? { observedPaths } : {})
+  };
+}
+
+function extractStudentCodeFromJwxkPath(pathname) {
+  const match = String(pathname ?? '').match(/^\/xsxkapp\/sys\/xsxkapp\/student\/([^/]+)\.do$/i);
+  if (!match) return null;
+  let segment = match[1];
+  try {
+    segment = decodeURIComponent(segment);
+  } catch {
+    // keep raw segment
+  }
+  const lower = segment.trim().toLowerCase();
+  if (!lower || lower === 'register' || lower === 'xkxf' || lower === 'index') {
+    return null;
+  }
+  return normalizeStudentCode(segment);
+}
+
+function redactJwxkObservedPath(pathname) {
+  const clean = String(pathname ?? '').split(/[?#]/)[0].replace(/;[^/]*/g, '');
+  if (!clean) return null;
+  return clean
+    .replace(
+      /^(\/xsxkapp\/sys\/xsxkapp\/student\/)(?!(?:register|xkxf|index)\.do$)[^/]+(\.do)$/i,
+      '$1<id>$2'
+    )
+    .replace(/\d{6,}/g, '<id>');
+}
+
+function readHeaderCaseInsensitive(headers, name) {
+  if (!headers || typeof headers !== 'object') return null;
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === target) return value;
+  }
+  return null;
 }
 
 function normalizeStoredString(value) {
@@ -671,6 +1158,11 @@ function isJwxkAppUrl(url) {
   }
 }
 
+function isUnifiedAuthExportCookie(cookie, normalizedDomain) {
+  if (AUTH_HOST_PATTERN.test(normalizedDomain)) return true;
+  return normalizedDomain === 'jnu.edu.cn' && hasCasSession([cookie]);
+}
+
 function cookieKey(cookie) {
   const domain = String(cookie.domain ?? '').trim().toLowerCase();
   return `${cookie.name}\0${domain}\0${cookie.path ?? '/'}`;
@@ -699,6 +1191,14 @@ function safeHost(url) {
 function safeHostname(url) {
   try {
     return new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function safePathname(url) {
+  try {
+    return new URL(url).pathname.replace(/;[^/]*/g, '');
   } catch {
     return null;
   }
