@@ -159,7 +159,11 @@ test('uncaptured real-mode modules fail closed with UPSTREAM_NOT_CAPTURED', asyn
     ['info', 'apps'],
     ['info', 'detail', '--id', 'a516b5f1-ac18'],
     ['info', 'nav'],
-    ['info', 'news']
+    ['info', 'news'],
+    ['pysd', 'status'],
+    ['pysd', 'bill'],
+    ['pysd', 'trend'],
+    ['pysd', 'recharges']
   ]) {
     const res = await invoke(args, realEnv);
     assert.equal(res.code, 3, `${args.join(' ')} must require login when logged out in real mode`);

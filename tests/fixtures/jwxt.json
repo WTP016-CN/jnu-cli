@@ -2430,6 +2430,434 @@
       }
     ]
   },
+  "PYSD POST /weoverview/overview/actInfo.do": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "actCode": "T010101001",
+      "balance": 120.5,
+      "ownerName": "101房",
+      "ownerId": "T010101"
+    }
+  },
+  "PYSD POST /weoverview/overview/subsidyInfo.do": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "headCount": 4,
+      "elecSubsidyBalance": 0,
+      "coldWaterSubsidyBalance": 0,
+      "hotWaterSubsidyBalance": 100
+    }
+  },
+  "PYSD POST /weoverview/overview/priceInfo.do": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "elecPrice": 0.6259,
+      "coldWaterPrice": 3.16,
+      "hotWaterPrice": 25
+    }
+  },
+  "PYSD POST /weoverview/overview/billInfo.do": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "totalAmt": 162.85,
+      "totalUseAmt": 162.85,
+      "totalFreeAmt": 0,
+      "list": [
+        {
+          "item": "101房电表",
+          "zoneCode": "4401000001_1",
+          "startVal": 100,
+          "endVal": 200,
+          "totalUse": 100,
+          "price1": 0.6259,
+          "totalAmt": 62.59,
+          "useAmt": 62.59,
+          "freeAmt": 0,
+          "flag": 1
+        },
+        {
+          "item": "101房空调",
+          "zoneCode": "4401000001_1",
+          "startVal": 50,
+          "endVal": 100,
+          "totalUse": 50,
+          "price1": 0.6259,
+          "totalAmt": 31.3,
+          "useAmt": 31.3,
+          "freeAmt": 0,
+          "flag": 1
+        },
+        {
+          "item": "101房热水表",
+          "zoneCode": "4401000001_2",
+          "startVal": 2,
+          "endVal": 4,
+          "totalUse": 2,
+          "price1": 25,
+          "totalAmt": 50,
+          "useAmt": 50,
+          "freeAmt": 0,
+          "flag": 1
+        },
+        {
+          "item": "101房冷水表",
+          "zoneCode": "4401000001_3",
+          "startVal": 10,
+          "endVal": 16,
+          "totalUse": 6,
+          "price1": 3.16,
+          "totalAmt": 18.96,
+          "useAmt": 18.96,
+          "freeAmt": 0,
+          "flag": 1
+        }
+      ]
+    }
+  },
+  "PYSD POST /weoverview/overview/billMonthInfo.do": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "month": "2026-12",
+      "totalAmt": 162.85,
+      "totalUseAmt": 162.85,
+      "totalFreeAmt": 0,
+      "summary": [
+        {
+          "zoneCode": "4401000001_1",
+          "useAmt": 93.89,
+          "subsidyAmt": -20.03,
+          "totalAmt": 73.86
+        },
+        {
+          "zoneCode": "4401000001_3",
+          "useAmt": 18.96,
+          "subsidyAmt": -18.96,
+          "totalAmt": 0
+        },
+        {
+          "zoneCode": "4401000001_2",
+          "useAmt": 50,
+          "subsidyAmt": -50,
+          "totalAmt": 0
+        }
+      ],
+      "total": {
+        "useAmt": 162.85,
+        "subsidyAmt": -88.99,
+        "totalAmt": 73.86
+      },
+      "list": [
+        {
+          "item": "101房电表",
+          "zoneCode": "4401000001_1",
+          "startVal": 100,
+          "endVal": 200,
+          "totalUse": 100,
+          "totalAmt": 62.59,
+          "useAmt": 62.59,
+          "freeAmt": 0,
+          "flag": 1
+        },
+        {
+          "item": "101房空调",
+          "zoneCode": "4401000001_1",
+          "startVal": 50,
+          "endVal": 100,
+          "totalUse": 50,
+          "totalAmt": 31.3,
+          "useAmt": 31.3,
+          "freeAmt": 0,
+          "flag": 1
+        },
+        {
+          "item": "101房热水表",
+          "zoneCode": "4401000001_2",
+          "startVal": 2,
+          "endVal": 4,
+          "totalUse": 2,
+          "totalAmt": 50,
+          "useAmt": 50,
+          "freeAmt": 0,
+          "flag": 1
+        },
+        {
+          "item": "101房冷水表",
+          "zoneCode": "4401000001_3",
+          "startVal": 10,
+          "endVal": 16,
+          "totalUse": 6,
+          "totalAmt": 18.96,
+          "useAmt": 18.96,
+          "freeAmt": 0,
+          "flag": 1
+        }
+      ]
+    }
+  },
+  "PYSD POST /weoverview/overview/billMonthInfo.do?date=2026-09": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "month": "2026-09",
+      "totalAmt": 117.64,
+      "totalUseAmt": 96.98,
+      "totalFreeAmt": 20.66,
+      "summary": [
+        {
+          "zoneCode": "4401000001_1",
+          "useAmt": 62.5,
+          "subsidyAmt": -20,
+          "totalAmt": 42.5
+        },
+        {
+          "zoneCode": "4401000001_3",
+          "useAmt": 9.48,
+          "subsidyAmt": -9.48,
+          "totalAmt": 0
+        },
+        {
+          "zoneCode": "4401000001_2",
+          "useAmt": 25,
+          "subsidyAmt": -25,
+          "totalAmt": 0
+        }
+      ],
+      "total": {
+        "useAmt": 96.98,
+        "subsidyAmt": -54.48,
+        "totalAmt": 42.5
+      },
+      "list": [
+        {
+          "item": "101房电表",
+          "zoneCode": "4401000001_1",
+          "startVal": 20,
+          "endVal": 100,
+          "totalUse": 80,
+          "totalAmt": 50,
+          "useAmt": 37.5,
+          "freeAmt": 12.5,
+          "flag": 1
+        },
+        {
+          "item": "101房空调",
+          "zoneCode": "4401000001_1",
+          "startVal": 2,
+          "endVal": 50,
+          "totalUse": 48,
+          "totalAmt": 30,
+          "useAmt": 25,
+          "freeAmt": 5,
+          "flag": 1
+        },
+        {
+          "item": "101房热水表",
+          "zoneCode": "4401000001_2",
+          "startVal": 1,
+          "endVal": 2,
+          "totalUse": 1,
+          "totalAmt": 25,
+          "useAmt": 25,
+          "freeAmt": 0,
+          "flag": 1
+        },
+        {
+          "item": "101房冷水表",
+          "zoneCode": "4401000001_3",
+          "startVal": 6,
+          "endVal": 10,
+          "totalUse": 4,
+          "totalAmt": 12.64,
+          "useAmt": 9.48,
+          "freeAmt": 3.16,
+          "flag": 1
+        }
+      ]
+    }
+  },
+  "PYSD POST /weoverview/overview/billYearTrend.do": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "year": "2026",
+      "list": [
+        {
+          "dt": "11",
+          "totalAmt": 0,
+          "zoneCode": "4401000001_2"
+        },
+        {
+          "dt": "11",
+          "totalAmt": 111.72,
+          "zoneCode": "4401000001_1"
+        },
+        {
+          "dt": "12",
+          "totalAmt": 0,
+          "zoneCode": "4401000001_3"
+        },
+        {
+          "dt": "12",
+          "totalAmt": 0,
+          "zoneCode": "4401000001_2"
+        },
+        {
+          "dt": "12",
+          "totalAmt": 73.86,
+          "zoneCode": "4401000001_1"
+        }
+      ]
+    }
+  },
+  "PYSD POST /weoverview/overview/dailyTrend.do": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "list": [
+        {
+          "dt": "01",
+          "totalUse": 1,
+          "zoneCode": "4401000001_2"
+        },
+        {
+          "dt": "01",
+          "totalUse": 12.5,
+          "zoneCode": "4401000001_1"
+        },
+        {
+          "dt": "03",
+          "totalUse": 14.2,
+          "zoneCode": "4401000001_1"
+        },
+        {
+          "dt": "03",
+          "totalUse": 2,
+          "zoneCode": "4401000001_3"
+        }
+      ]
+    }
+  },
+  "PYSD POST /weoverview/overview/monthlyTrend.do": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "list": [
+        {
+          "dt": "11",
+          "totalUse": 2,
+          "zoneCode": "4401000001_2"
+        },
+        {
+          "dt": "12",
+          "totalUse": 2,
+          "zoneCode": "4401000001_2"
+        },
+        {
+          "dt": "12",
+          "totalUse": 6,
+          "zoneCode": "4401000001_3"
+        },
+        {
+          "dt": "11",
+          "totalUse": 210.5,
+          "zoneCode": "4401000001_1"
+        },
+        {
+          "dt": "12",
+          "totalUse": 150,
+          "zoneCode": "4401000001_1"
+        }
+      ]
+    }
+  },
+  "PYSD POST /weoverview/overview/energyTrend.do?mode=month": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "mode": "month",
+      "list": [
+        {
+          "dt": "01",
+          "totalUse": 1,
+          "zoneCode": "4401000001_2"
+        },
+        {
+          "zoneCode": "4401000001_3"
+        },
+        {
+          "dt": "01",
+          "totalUse": 12.5,
+          "zoneCode": "4401000001_1"
+        },
+        {
+          "dt": "03",
+          "totalUse": 14.2,
+          "zoneCode": "4401000001_1"
+        }
+      ]
+    }
+  },
+  "PYSD POST /weoverview/overview/energyTrend.do?mode=year": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "mode": "year",
+      "list": [
+        {
+          "dt": "11",
+          "totalUse": 2,
+          "zoneCode": "4401000001_2"
+        },
+        {
+          "dt": "12",
+          "totalUse": 2,
+          "zoneCode": "4401000001_2"
+        },
+        {
+          "dt": "12",
+          "totalUse": 6,
+          "zoneCode": "4401000001_3"
+        },
+        {
+          "dt": "11",
+          "totalUse": 210.5,
+          "zoneCode": "4401000001_1"
+        },
+        {
+          "dt": "12",
+          "totalUse": 150,
+          "zoneCode": "4401000001_1"
+        }
+      ]
+    }
+  },
+  "PYSD POST /weoverview/overview/rechargeInfo.do": {
+    "success": true,
+    "reason": null,
+    "data": {
+      "list": [
+        {
+          "payType": 4,
+          "orderNo": "a1b2c3d4e5f60718293a4b5c6d7e8f90_2026000001_测试同学",
+          "transType": 1,
+          "dealDt": "2026-12-20 18:30:00",
+          "dealAmt": 200
+        },
+        {
+          "payType": 4,
+          "orderNo": "11223344556677889900aabbccddeeff_2026000001_测试同学",
+          "transType": 1,
+          "dealDt": "2026-11-05 09:15:20",
+          "dealAmt": 100
+        }
+      ]
+    }
+  },
   "POST /jwapp/sys/funauthapp/api/changeAppRole/cjcx/20200716150916600.do": {
     "success": true
   },

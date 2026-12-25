@@ -1,6 +1,6 @@
 ---
 name: jnu-cli-skill
-description: Query and interact with Jinan University (JNU / 暨南大学) campus services via the local `jnu-cli` tool: unified auth (`icas.jnu.edu.cn`), academic services (`jw.jnu.edu.cn`, `jwxk.jnu.edu.cn`), service hall (`ehall.jnu.edu.cn`), unified portal (`info.jnu.edu.cn`), campus notices (`www.jnu.edu.cn`), holiday duty schedules (`webapi4.jnu.edu.cn/jqzb/`), student payment (`cw.jnu.edu.cn/fee/PayList.html`), campus network (`mynet.jnu.edu.cn`), off-campus electronic resource remote access (`webvpn.jnu.edu.cn`), library discovery & OPAC (`lib.jnu.edu.cn` / `libjz.jnu.edu.cn`), and laboratory safety (`silab.jnu.edu.cn`). Reuses browser login sessions without handling passwords and strictly prohibits high-frequency access.
+description: Query and interact with Jinan University (JNU / 暨南大学) campus services via the local `jnu-cli` tool: unified auth (`icas.jnu.edu.cn`), academic services (`jw.jnu.edu.cn`, `jwxk.jnu.edu.cn`), service hall (`ehall.jnu.edu.cn`), unified portal (`info.jnu.edu.cn`), campus notices (`www.jnu.edu.cn`), holiday duty schedules (`webapi4.jnu.edu.cn/jqzb/`), student payment (`cw.jnu.edu.cn/fee/PayList.html`), campus network (`mynet.jnu.edu.cn`), Panyu Campus utility fee query (`pysd.jnu.edu.cn`), off-campus electronic resource remote access (`webvpn.jnu.edu.cn`), library discovery & OPAC (`lib.jnu.edu.cn` / `libjz.jnu.edu.cn`), and laboratory safety (`silab.jnu.edu.cn`). Reuses browser login sessions without handling passwords and strictly prohibits high-frequency access.
 version: 0.3.0
 license: MIT
 ---
@@ -30,8 +30,8 @@ license: MIT
 1. **Unified Auth & Automatic Single-Login SSO (`icas.jnu.edu.cn` -> all campus services)**:
    - Check status: `jnu-cli auth status`
    - If `loggedIn: false`, try `jnu-cli auth refresh` once; if it still returns `LOGIN_REQUIRED`, run `jnu-cli auth login` (opens `https://icas.jnu.edu.cn/cas/login`) and ask the user to complete login once in the opened browser window.
-   - A single `jnu-cli auth login` grants automatic SSO across `jwxt`, `jwxk`, `ehall`, `info`, `fee`, `mynet`, `webvpn`, `notice`, `duty`, and `silab`: daily queries perform pure-HTTP CAS ticket exchange first, and for JS-only SPA services fall back once to silent headless SSO using the saved `CASTGC` (failing closed immediately if ICAS requires login, never bypassing auth/CAPTCHA, and caching host cookies/tokens in `session.json` so subsequent calls remain pure HTTP). Passing `--service <name>` to `auth login`/`auth refresh` is only needed as an optional override/fallback.
-   - Verified/adapted query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `jwxk rounds/selected/courses/detail` [strictly read-only], `notice list`, `notice view`, `notice download`, `duty list`, `duty view`, `profile`, `catalog`, `program`, `completion summary`, `ehall services`, `info home/categories/apps/detail/nav/news`, `fee unpaid/paid/orders`, `mynet status`, `mynet pay`, `webvpn status`, `webvpn resources`, `library search`), while uncaptured commands (`grade credits`, `completion courses`, `library holdings`) fail closed with `UPSTREAM_NOT_CAPTURED`.
+   - A single `jnu-cli auth login` grants automatic SSO across `jwxt`, `jwxk`, `ehall`, `info`, `fee`, `mynet`, `pysd`, `webvpn`, `notice`, `duty`, and `silab`: daily queries perform pure-HTTP CAS ticket exchange first, and for JS-only SPA services fall back once to silent headless SSO using the saved `CASTGC` (failing closed immediately if ICAS requires login, never bypassing auth/CAPTCHA, and caching host cookies/tokens in `session.json` so subsequent calls remain pure HTTP). Passing `--service <name>` to `auth login`/`auth refresh` is only needed as an optional override/fallback.
+   - Verified/adapted query commands use captured endpoints (`term`, `course`, `grade list`, `exam`, `eval`, `jwxk rounds/selected/courses/detail` [strictly read-only], `notice list`, `notice view`, `notice download`, `duty list`, `duty view`, `profile`, `catalog`, `program`, `completion summary`, `ehall services`, `info home/categories/apps/detail/nav/news`, `fee unpaid/paid/orders`, `mynet status`, `mynet pay`, `pysd status/bill/trend/recharges` [strictly read-only], `webvpn status`, `webvpn resources`, `library search`), while uncaptured commands (`grade credits`, `completion courses`, `library holdings`) fail closed with `UPSTREAM_NOT_CAPTURED`.
 2. **Course Selection (`jwxk.jnu.edu.cn`, Strictly Read-Only)**:
    - Adapted from captured Wisedu `xsxkapp` endpoints (`student/register.do`, `student/{xh}.do`, `elective/batch.do`, `student/xkxf.do`, `elective/volunteerResult.do`, `elective/courseResult.do`, `elective/publicCourse.do`, `elective/recommendedCourse.do`, `elective/programCourse.do`, `publicinfo/queryjxb.do`); awaiting real-mode verification.
    - Supports `auth login --service jwxk` (persists `jwxk` `token`/`studentCode` metadata in `session.json` without printing them) and direct-CAS pure-HTTP `student/register.do` token bootstrap, redacts student PII/tokens (`sanitizeJwxkRaw`), and enforces 500ms pacing (`paceKey: 'jwxk'`).
@@ -46,7 +46,11 @@ license: MIT
    - `jnu-cli silab login` (optional fallback) hydrates saved `session.json` cookies before opening `https://silab.jnu.edu.cn` directly and syncs cookies back to `session.json` and `silab-session.json`.
 6. **Student Payment & Campus Network (`cw.jnu.edu.cn/fee/...`, `mynet.jnu.edu.cn`, `pay.jnu.edu.cn`)**:
    - `jnu-cli fee unpaid`, `jnu-cli fee paid`, `jnu-cli fee orders`, `jnu-cli mynet status`, and `jnu-cli mynet pay` (both `--quote` and order submission -> `pay.jnu.edu.cn` QR via `renewSaveOrder`) are adapted from captured traffic and auto-exchange CAS tickets when `CASTGC` is saved. `mynet pay` enforces a 3-second cooldown lock (`rate-limit.json`); never invoke `mynet pay` repeatedly in a loop.
-7. **Uncaptured systems**:
+7. **Panyu Campus Utility Fee (`pysd.jnu.edu.cn`, 番禺校区新水电费查询系统, Strictly Read-Only)**:
+   - Adapted from 10 captured read-only `POST /weoverview/overview/*.do` endpoints (`actInfo.do`, `subsidyInfo.do`, `priceInfo.do`, `billInfo.do`, `billMonthInfo.do`, `billYearTrend.do`, `dailyTrend.do`, `monthlyTrend.do`, `energyTrend.do`, `rechargeInfo.do`); awaiting real-mode verification.
+   - Uses unified ICAS SSO via `https://pysd.jnu.edu.cn/weoverview/overview/index.do` (pure-HTTP direct-URL CAS ticket exchange via `withServiceSession` with `isAuthExpiredJson` retry, one-shot `silentBrowserSso` fallback, and `--service pysd` browser probe on `actInfo.do` with `PageTip` guard).
+   - **Strictly read-only**: `jnu-cli` exposes ZERO recharge/payment mutations for `pysd`, enforces 350ms pacing, and strips the `rechargeInfo.do` `orderNo` `_<studentId>_<name>` suffix (plus sensitive PII keys) in both parsed output and `--raw` payloads. Note: zone `_2` is hot water and `_3` is cold water (`--type all|electricity|hot-water|cold-water`).
+8. **Uncaptured systems**:
    - If any command returns `UPSTREAM_NOT_CAPTURED`, ask the user to run `jnu-cli dev capture` (or export a HAR and run `jnu-cli dev import-har --file <path>`), then adapt the module from the recorded traffic.
    - Never guess endpoints, and never bypass JNU unified authentication or campus-network access controls.
 
@@ -94,6 +98,10 @@ license: MIT
 | List fee payment order history | `jnu-cli fee orders [--status 状态] [--page 1] [--limit 20]` |
 | Campus network status & expiration (`mynet`) | `jnu-cli mynet status` |
 | Preview renewal fee or create payment QR | `jnu-cli mynet pay [--months 1..48] [--quote] [--qr-out path.svg]` |
+| Panyu Campus utility balance, room subsidy & unit prices (`pysd.jnu.edu.cn`, read-only) | `jnu-cli pysd status` |
+| Panyu Campus utility bill (current, historical month, or yearly breakdown, read-only) | `jnu-cli pysd bill [--month YYYY-MM \| --year YYYY] [--type all\|electricity\|hot-water\|cold-water]` |
+| Panyu Campus utility usage trends (daily/monthly or historical month/year, read-only) | `jnu-cli pysd trend [--mode month\|year] [--month YYYY-MM \| --year YYYY] [--type all\|electricity\|hot-water\|cold-water]` |
+| Panyu Campus utility recharge records (`pysd.jnu.edu.cn`, read-only, PII redacted) | `jnu-cli pysd recharges [--limit N]` |
 | Off-campus remote access status (`webvpn.jnu.edu.cn`) | `jnu-cli webvpn status` |
 | Search off-campus library & database links (`webvpn`) | `jnu-cli webvpn resources [--group 分组] [--search 关键词] [--limit 50]` |
 | Authenticate with SILab | `jnu-cli silab login` |

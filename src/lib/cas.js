@@ -15,7 +15,8 @@ export const SERVICE_TARGETS = Object.freeze({
   mynet: 'https://mynet.jnu.edu.cn',
   webvpn: 'https://webvpn.jnu.edu.cn/',
   notice: 'https://www.jnu.edu.cn/tz/list.psp',
-  duty: 'https://webapi4.jnu.edu.cn/jqzb/'
+  duty: 'https://webapi4.jnu.edu.cn/jqzb/',
+  pysd: 'https://pysd.jnu.edu.cn/weoverview/overview/index.do'
 });
 
 export const SERVICE_NAMES = Object.freeze(Object.keys(SERVICE_TARGETS));

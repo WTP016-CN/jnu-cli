@@ -380,6 +380,46 @@ export async function waitForSession(
         } catch {
           // keep waiting
         }
+      } else if (targetHost === 'pysd.jnu.edu.cn' && currentHost === 'pysd.jnu.edu.cn') {
+        try {
+          const pageTip = typeof page.evaluate === 'function'
+            ? await page.evaluate(() => (
+              typeof globalThis.PageTip === 'string' ? globalThis.PageTip.trim() : ''
+            )).catch(() => '')
+            : '';
+          if (typeof pageTip === 'string' && pageTip.trim().length > 0) {
+            // Non-empty PageTip signals an SSO or room-binding error on pysd.
+          } else {
+            const response = await context.request.post(
+              'https://pysd.jnu.edu.cn/weoverview/overview/actInfo.do',
+              {
+                headers: {
+                  'X-Requested-With': 'XMLHttpRequest',
+                  Accept: 'application/json',
+                  Referer: 'https://pysd.jnu.edu.cn/weoverview/overview/index.do'
+                },
+                maxRedirects: 0,
+                timeout: 10000
+              }
+            );
+            const isStatus200 = typeof response.status === 'function'
+              ? response.status() === 200
+              : Boolean(response.ok?.());
+            if (isStatus200) {
+              const json = await response.json().catch(() => null);
+              if (
+                json?.success === true
+                && json.data !== null
+                && typeof json.data === 'object'
+                && !Array.isArray(json.data)
+              ) {
+                return 'authenticated';
+              }
+            }
+          }
+        } catch {
+          // keep waiting
+        }
       } else if (targetHost === 'www.jnu.edu.cn' && currentHost === 'www.jnu.edu.cn') {
         try {
           const response = await context.request.get(targetUrl, {

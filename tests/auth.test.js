@@ -48,6 +48,7 @@ test('JNU auth enters at icas.jnu.edu.cn while named services open directly', ()
   assert.notEqual(CAS_ENTRY_URL, JWXT_LOGIN_URL);
   assert.equal(resolveEntryUrl(), CAS_ENTRY_URL);
   assert.equal(resolveEntryUrl('silab'), 'https://silab.jnu.edu.cn');
+  assert.equal(resolveEntryUrl('pysd'), 'https://pysd.jnu.edu.cn/weoverview/overview/index.do');
   assert.equal(SILAB_LOGIN_URL, SILAB_URL);
   assert.equal(buildUrl(JWXT_USER_INFO_PATH, { type: '' }).href.startsWith('https://jw.jnu.edu.cn/jsonp/'), true);
 });

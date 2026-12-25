@@ -23,6 +23,7 @@ import * as mynet from './modules/mynet.js';
 import * as notice from './modules/notice.js';
 import * as profile from './modules/profile.js';
 import * as program from './modules/program.js';
+import * as pysd from './modules/pysd.js';
 import * as silab from './modules/silab.js';
 import { getTermInfo } from './modules/term.js';
 import * as webvpn from './modules/webvpn.js';
@@ -528,6 +529,46 @@ const COMMANDS = {
       json: { type: 'boolean' }
     },
     run: ({ options }) => mynet.createMynetPayment(options)
+  },
+  'pysd status': {
+    summary: 'Query Panyu Campus utility account balance, room subsidy, and unit prices (番禺校区水电费账户余额、补贴与单价) from pysd.jnu.edu.cn.',
+    options: {
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => pysd.getPysdStatus(options)
+  },
+  'pysd bill': {
+    summary: 'Query Panyu Campus utility bills (番禺校区水电费账单: current month, --month YYYY-MM, or --year YYYY) from pysd.jnu.edu.cn.',
+    options: {
+      month: { type: 'string' },
+      year: { type: 'string' },
+      type: { type: 'string', choices: ['all', 'electricity', 'hot-water', 'cold-water'] },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => pysd.getPysdBill(options)
+  },
+  'pysd trend': {
+    summary: 'Query Panyu Campus utility usage trends (番禺校区水电费用量趋势: daily/monthly or historical --month/--year) from pysd.jnu.edu.cn.',
+    options: {
+      mode: { type: 'string', choices: ['month', 'year'] },
+      month: { type: 'string' },
+      year: { type: 'string' },
+      type: { type: 'string', choices: ['all', 'electricity', 'hot-water', 'cold-water'] },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => pysd.getPysdTrend(options)
+  },
+  'pysd recharges': {
+    summary: 'List Panyu Campus utility recharge records (番禺校区水电费充值记录) from pysd.jnu.edu.cn.',
+    options: {
+      limit: { type: 'integer', min: 1, max: 500 },
+      raw: { type: 'boolean' },
+      json: { type: 'boolean' }
+    },
+    run: ({ options }) => pysd.listPysdRecharges(options)
   },
   'webvpn status': {
     summary: 'Query off-campus remote access system status and capabilities (webvpn.jnu.edu.cn).',

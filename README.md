@@ -4,7 +4,7 @@
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-面向**暨南大学校园服务（统一身份认证 `icas.jnu.edu.cn`、本科教务 `jw.jnu.edu.cn`、选课 `jwxk.jnu.edu.cn`、网上服务大厅 `ehall.jnu.edu.cn`、融合门户 `info.jnu.edu.cn`、校内通知 `www.jnu.edu.cn`、假期值班表 `webapi4.jnu.edu.cn/jqzb/`、学生缴费 `cw.jnu.edu.cn`、校园网 `mynet.jnu.edu.cn`、校外访问系统 `webvpn.jnu.edu.cn`、图书馆四海搜索 `lib.jnu.edu.cn` 与实验室安全 `silab.jnu.edu.cn`）**的 Agent-Friendly 命令行工具与 AI Skill。真实接口采用“先抓包、后适配”，未录制接口会失败关闭并返回 `UPSTREAM_NOT_CAPTURED`，不会猜测接口。
+面向**暨南大学校园服务（统一身份认证 `icas.jnu.edu.cn`、本科教务 `jw.jnu.edu.cn`、选课 `jwxk.jnu.edu.cn`、网上服务大厅 `ehall.jnu.edu.cn`、融合门户 `info.jnu.edu.cn`、校内通知 `www.jnu.edu.cn`、假期值班表 `webapi4.jnu.edu.cn/jqzb/`、学生缴费 `cw.jnu.edu.cn`、校园网 `mynet.jnu.edu.cn`、番禺校区新水电费查询 `pysd.jnu.edu.cn`、校外访问系统 `webvpn.jnu.edu.cn`、图书馆四海搜索 `lib.jnu.edu.cn` 与实验室安全 `silab.jnu.edu.cn`）**的 Agent-Friendly 命令行工具与 AI Skill。真实接口采用“先抓包、后适配”，未录制接口会失败关闭并返回 `UPSTREAM_NOT_CAPTURED`，不会猜测接口。
 
 把常用教务查询封装成稳定命令和结构化 JSON 输出，供人类终端或 Codex、Claude Code、Cursor 等 AI Agent 直接调用。**不收集账号密码**，通过本机浏览器完成统一身份认证后复用会话。
 
@@ -16,7 +16,7 @@
 
 ## 核心特性
 
-- **一次统一认证登录、全子系统自动 SSO，日常查询走轻量 HTTP**：`jnu-cli auth login` 默认打开统一身份认证 `icas.jnu.edu.cn`，登录后将 `CASTGC` 等会话 Cookie 保存在 `~/.jnu-cli/session.json`（权限 `0600`）。此后调用教务 `jwxt`、选课 `jwxk`、服务大厅 `ehall`、融合门户 `info`、校内通知 `notice`、假期值班 `duty`、缴费 `fee`、校园网 `mynet`、校外访问 `webvpn` 等已适配模块时，会优先通过**纯 HTTP** 直连目标站点自动完成 CAS 换票；仅对依赖前端 JS 跳转或前端令牌引导的 SPA 子系统，会在 `CASTGC` 有效时自动触发一次静默无头 SSO 回退（若 `icas.jnu.edu.cn` 要求登录则立即失败关闭，绝不绕过认证或验证码），并把换得的业务 Cookie/令牌缓存到 `session.json` 供后续纯 HTTP 复用。`--service <name>` 与 `silab login` 作为可选直达入口保留，并与 `session.json` 共享统一认证会话；未录制接口返回 `UPSTREAM_NOT_CAPTURED`。
+- **一次统一认证登录、全子系统自动 SSO，日常查询走轻量 HTTP**：`jnu-cli auth login` 默认打开统一身份认证 `icas.jnu.edu.cn`，登录后将 `CASTGC` 等会话 Cookie 保存在 `~/.jnu-cli/session.json`（权限 `0600`）。此后调用教务 `jwxt`、选课 `jwxk`、服务大厅 `ehall`、融合门户 `info`、校内通知 `notice`、假期值班 `duty`、缴费 `fee`、校园网 `mynet`、番禺水电费 `pysd`、校外访问 `webvpn` 等已适配模块时，会优先通过**纯 HTTP** 直连目标站点自动完成 CAS 换票；仅对依赖前端 JS 跳转或前端令牌引导的 SPA 子系统，会在 `CASTGC` 有效时自动触发一次静默无头 SSO 回退（若 `icas.jnu.edu.cn` 要求登录则立即失败关闭，绝不绕过认证或验证码），并把换得的业务 Cookie/令牌缓存到 `session.json` 供后续纯 HTTP 复用。`--service <name>` 与 `silab login` 作为可选直达入口保留，并与 `session.json` 共享统一认证会话；未录制接口返回 `UPSTREAM_NOT_CAPTURED`。
 - **Agent 原生设计**：所有命令统一输出 `{ ok, command, data | error }`，错误码与退出码一一对应（`LOGIN_REQUIRED`、`UPSTREAM_CHANGED`、`NETWORK_ERROR` 等），无需解析自然语言报错。
 - **配套 Agent Skill**：内置 [`skills/jnu-cli-skill/SKILL.md`](skills/jnu-cli-skill/SKILL.md)，定义命令路由、登录续期流程与隐私边界。
 - **内置接口录制器**：`jnu-cli dev capture` 可在真实浏览器里录制 JSON XHR/fetch 响应；`dev import-har` 可转换浏览器导出的 HAR，方便安全扩展新模块。
@@ -51,7 +51,7 @@ jnu-cli auth login
 jnu-cli auth status
 ```
 
-`auth login` 默认打开统一身份认证入口 `https://icas.jnu.edu.cn/cas/login`；完成一次扫码或账号登录后，CLI 自动保存 `icas.jnu.edu.cn` 统一认证会话到 `~/.jnu-cli/session.json`，后续访问各校园业务模块（`jwxt`、`jwxk`、`ehall`、`info`、`fee`、`mynet`、`webvpn`、`notice`、`duty`、`silab`）会自动换票复用，无需重复登录。如需直接进入单个子系统或作为回退，也可选传 `--service jwxt|silab|jwxk|ehall|info|fee|mynet|webvpn|notice|duty`（CLI 直接打开对应目标站点 URL，让网页自行跳转至 `icas.jnu.edu.cn`，不手动拼接 `?service=`）。
+`auth login` 默认打开统一身份认证入口 `https://icas.jnu.edu.cn/cas/login`；完成一次扫码或账号登录后，CLI 自动保存 `icas.jnu.edu.cn` 统一认证会话到 `~/.jnu-cli/session.json`，后续访问各校园业务模块（`jwxt`、`jwxk`、`ehall`、`info`、`fee`、`mynet`、`pysd`、`webvpn`、`notice`、`duty`、`silab`）会自动换票复用，无需重复登录。如需直接进入单个子系统或作为回退，也可选传 `--service jwxt|silab|jwxk|ehall|info|fee|mynet|webvpn|notice|duty|pysd`（CLI 直接打开对应目标站点 URL，让网页自行跳转至 `icas.jnu.edu.cn`，不手动拼接 `?service=`）。
 
 ---
 
@@ -112,6 +112,10 @@ jnu-cli auth status
 | | `jnu-cli fee orders [--status 状态] [--page 1] [--limit 20]` | 已按抓包适配（待真实验证）：查询 `cw.jnu.edu.cn/fee/OrderRecord.html` 历史缴费订单与明细 |
 | 校园网 | `jnu-cli mynet status` | 已按抓包适配（待真实验证）：查询 `mynet.jnu.edu.cn` 校园网套餐、月/年费标准与到期期限（已脱敏 PII） |
 | | `jnu-cli mynet pay [--months N] [--quote] [--qr-out file.svg]` | 已按抓包适配（待真实验证）：预览续费计费（`--quote`）或提交续费订单并生成 `pay.jnu.edu.cn` 统一缴费链接与终端/SVG 二维码（内置防高频冷却锁，支持 `1..48` 个月） |
+| 番禺水电 | `jnu-cli pysd status` | 已按抓包适配（待真实验证）：查询番禺校区新水电费查询系统（`pysd.jnu.edu.cn`）账户余额、房间补贴余额与电/冷热水单价（严格只读） |
+| | `jnu-cli pysd bill [--month YYYY-MM \| --year YYYY] [--type all\|electricity\|hot-water\|cold-water]` | 已按抓包适配（待真实验证）：查询番禺校区当月抄表账单、指定历史月份账单（含补贴减免与实付汇总）或年度分月账单趋势（严格只读） |
+| | `jnu-cli pysd trend [--mode month\|year] [--month YYYY-MM \| --year YYYY] [--type all\|electricity\|hot-water\|cold-water]` | 已按抓包适配（待真实验证）：查询番禺校区当月逐日/当年逐月或指定历史月/年的电、热水、冷水用量趋势（严格只读） |
+| | `jnu-cli pysd recharges [--limit N]` | 已按抓包适配（待真实验证）：查询番禺校区水电费充值记录（严格只读，默认输出与 `--raw` 均剥离 `orderNo` 中的学号/姓名后缀） |
 | 校外访问 | `jnu-cli webvpn status` | 已按抓包适配（待真实验证）：查询校外访问系统（电子资源远程访问系统 `webvpn.jnu.edu.cn`）登录状态与功能配置（已脱敏 PII） |
 | | `jnu-cli webvpn resources [--group 分组] [--search 关键词] [--limit 50]` | 已按抓包适配（待真实验证）：列出 `webvpn.jnu.edu.cn` 提供的图书馆与学术数据库校外访问入口及远程访问链接 |
 | 实验室安全 | `jnu-cli silab login [--browser chrome\|edge\|chromium]` | 可用：直接打开 `silab.jnu.edu.cn`（自动复用 `session.json` 中的统一认证会话并跳转 `icas.jnu.edu.cn`）并同步保存 Cookie 到 `session.json` 与 `silab-session.json` |
@@ -171,10 +175,10 @@ $ jnu-cli course today
 ```text
 User / AI Agent
   -> jnu-cli CLI (src/main.js, structured JSON contract)
-  -> Domain modules (auth / term / course / grade / exam / eval / notice / duty / jwxk / ehall / info / mynet / webvpn / fee / library / profile / catalog / program / completion / silab / doctor / dev)
+  -> Domain modules (auth / term / course / grade / exam / eval / notice / duty / jwxk / ehall / info / mynet / pysd / webvpn / fee / library / profile / catalog / program / completion / silab / doctor / dev)
   -> Pure parsers & helpers (src/parsers/*-parser.js, src/lib/cas.js, src/lib/qrcode.js)
   -> HTTP Clients + CookieJar (~/.jnu-cli/session.json)
-  -> JNU systems via icas.jnu.edu.cn SSO after verified capture (jw.jnu.edu.cn / jwxk.jnu.edu.cn / ehall.jnu.edu.cn / info.jnu.edu.cn / www.jnu.edu.cn / webapi4.jnu.edu.cn / cw.jnu.edu.cn / mynet.jnu.edu.cn / webvpn.jnu.edu.cn / lib.jnu.edu.cn / silab.jnu.edu.cn)
+  -> JNU systems via icas.jnu.edu.cn SSO after verified capture (jw.jnu.edu.cn / jwxk.jnu.edu.cn / ehall.jnu.edu.cn / info.jnu.edu.cn / www.jnu.edu.cn / webapi4.jnu.edu.cn / cw.jnu.edu.cn / mynet.jnu.edu.cn / pysd.jnu.edu.cn / webvpn.jnu.edu.cn / lib.jnu.edu.cn / silab.jnu.edu.cn)
 ```
 
 完整返回格式与错误码说明见 [docs/cli-contract.md](docs/cli-contract.md)。
