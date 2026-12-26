@@ -781,6 +781,80 @@ test('silentBrowserSso respects mock/disable flags, invalid service, and missing
       state: { cookies: [{ name: 'JSESSIONID', value: 'x', domain: 'cw.jnu.edu.cn', path: '/' }] }
     });
     assert.deepEqual(noCas, { ok: false, reason: 'no-cas-session' });
+
+    // JWXT silentBrowserSso fails fast on HTTP 502 from page.goto() without spinning waitForSession.
+    let closed502 = false;
+    let polled502 = 0;
+    const goto502 = await silentBrowserSso({
+      service: 'jwxt',
+      entryUrl: 'https://jw.jnu.edu.cn/jwapp/sys/xjxxbg/*default/index.do',
+      timeoutMs: 15000,
+      state: {
+        cookies: [{ name: 'CASTGC', value: 'TGT-502', domain: 'icas.jnu.edu.cn', path: '/cas', expires: -1 }]
+      },
+      persist: false,
+      launchProfileImpl: async () => ({
+        browser: { id: 'mock' },
+        context: {
+          clearCookies: async () => {},
+          addCookies: async () => {},
+          once: () => {},
+          close: async () => { closed502 = true; },
+          request: {
+            get: async () => {
+              polled502 += 1;
+              return { ok: () => false, status: () => 502 };
+            }
+          },
+          pages: () => [{
+            isClosed: () => false,
+            url: () => 'https://jw.jnu.edu.cn/jwapp/sys/xjxxbg/*default/index.do;jsessionid=SECRET?ticket=ST-1',
+            goto: async () => ({ status: () => 502 })
+          }]
+        }
+      })
+    });
+    assert.deepEqual(goto502, {
+      ok: false,
+      reason: 'upstream-error',
+      status: 502,
+      finalHost: 'jw.jnu.edu.cn',
+      finalPath: '/jwapp/sys/xjxxbg/*default/index.do'
+    });
+    assert.equal(closed502, true);
+    assert.equal(polled502, 0);
+
+    // waitForSession for jwxt fails fast with 'upstream-error' after 2 consecutive HTTP 5xx from userDesktopInfo.json.
+    let jwxtPollCount = 0;
+    const waitDiag = {};
+    const jwxt502Outcome = await waitForSession(
+      {
+        once: () => {},
+        request: {
+          get: async () => {
+            jwxtPollCount += 1;
+            return {
+              ok: () => false,
+              status: () => (jwxtPollCount === 1 ? 200 : 502),
+              json: async () => ({ hasLogin: false })
+            };
+          }
+        }
+      },
+      {
+        isClosed: () => false,
+        url: () => 'https://jw.jnu.edu.cn/jwapp/sys/xjxxbg/*default/index.do'
+      },
+      {
+        targetUrl: 'https://jw.jnu.edu.cn/jwapp/sys/xjxxbg/*default/index.do',
+        timeoutMs: 10000,
+        failFastOnLoginForm: true,
+        diagnostics: waitDiag
+      }
+    );
+    assert.equal(jwxt502Outcome, 'upstream-error');
+    assert.equal(waitDiag.status, 502);
+    assert.equal(jwxtPollCount, 3);
   });
 });
 

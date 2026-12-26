@@ -402,6 +402,92 @@ test('doctor checks the verified JNU user info endpoint', async () => {
   assert.match(calls[0].url, /^https:\/\/jw\.jnu\.edu\.cn\/jsonp\/userDesktopInfo\.json/);
 });
 
+test('auth refresh --service jwxt targets CAS-protected EMAP entry URL rather than guest /new/index.html', async () => {
+  const jwxtRefresh = await invoke(['auth', 'refresh', '--service', 'jwxt'], { JNU_BACKEND: 'mock' });
+  assert.equal(jwxtRefresh.code, 0);
+  assert.equal(jwxtRefresh.body.data.refreshed, true);
+  assert.equal(jwxtRefresh.body.data.service, 'jwxt');
+  assert.equal(jwxtRefresh.body.data.entryUrl, 'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do');
+
+  const feeRefresh = await invoke(['auth', 'refresh', '--service', 'fee'], { JNU_BACKEND: 'mock' });
+  assert.equal(feeRefresh.code, 0);
+  assert.equal(feeRefresh.body.data.entryUrl, 'https://cw.jnu.edu.cn/fee/PayList.html');
+
+  const casRefresh = await invoke(['auth', 'refresh'], { JNU_BACKEND: 'mock' });
+  assert.equal(casRefresh.code, 0);
+  assert.equal(casRefresh.body.data.entryUrl, 'https://icas.jnu.edu.cn/cas/login');
+});
+
+test('auth status ignores non-auth route/amp.locale cookies and proactively exchanges CAS on EMAP entry first', async () => {
+  const casCookie = {
+    name: 'CASTGC',
+    value: 'TGT-route-only',
+    domain: 'icas.jnu.edu.cn',
+    path: '/cas',
+    expires: -1
+  };
+  const routeCookie = {
+    name: 'route',
+    value: 'lb-node-1',
+    domain: 'jw.jnu.edu.cn',
+    path: '/jsonp',
+    expires: -1
+  };
+  const localeCookie = {
+    name: 'amp.locale',
+    value: 'zh',
+    domain: 'jw.jnu.edu.cn',
+    path: '/',
+    expires: -1
+  };
+  const seenUrls = [];
+  await withIsolatedHome(async () => {
+    await saveState({ cookies: [casCookie, routeCookie, localeCookie], savedAt: '2026-10-26T00:00:00.000Z' });
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      const cookie = String(init.headers?.Cookie ?? '');
+      seenUrls.push(new URL(target).pathname);
+      if (target.startsWith('https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do')) {
+        if (target.includes('ticket=ST-route-ok')) {
+          return new Response('<html>wdkb</html>', {
+            status: 200,
+            headers: {
+              'content-type': 'text/html',
+              'set-cookie': 'MOD_AMP_AUTH=fresh-amp; Path=/; HttpOnly'
+            }
+          });
+        }
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fjwapp%2Fsys%2Fwdkb%2F*default%2Findex.do'
+          }
+        });
+      }
+      if (target.startsWith('https://icas.jnu.edu.cn/cas/login')) {
+        assert.match(cookie, /CASTGC=TGT-route-only/);
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do?ticket=ST-route-ok' }
+        });
+      }
+      if (target.includes('userDesktopInfo')) {
+        assert.match(cookie, /MOD_AMP_AUTH=fresh-amp/);
+        return new Response(JSON.stringify({ hasLogin: true, userId: '23000001', userName: '张三' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      return new Response('unexpected', { status: 404 });
+    };
+    const res = await invoke(['auth', 'status']);
+    assert.equal(res.code, 0);
+    assert.equal(res.body.data.loggedIn, true);
+    assert.equal(res.body.data.reason, 'jwxt-session-active');
+    assert.equal(seenUrls[0], '/jwapp/sys/wdkb/*default/index.do');
+  });
+});
+
 async function invoke(args, env = {}) {
   const previous = {};
   const merged = {

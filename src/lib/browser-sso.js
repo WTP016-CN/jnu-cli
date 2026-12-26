@@ -88,7 +88,7 @@ export async function hydrateContextCookies(context, state, { excludeHost = null
 export async function waitForSession(
   context,
   page,
-  { targetUrl = null, timeoutMs, failFastOnLoginForm = false, jwxkObserver = null } = {}
+  { targetUrl = null, timeoutMs, failFastOnLoginForm = false, jwxkObserver = null, diagnostics = null } = {}
 ) {
   const deadline = Date.now() + timeoutMs;
   const targetHost = targetUrl ? safeHost(targetUrl) : null;
@@ -99,6 +99,7 @@ export async function waitForSession(
   let jwxkTokenOnlyPolls = 0;
   let jwxkRootPolls = 0;
   let jwxkDomFollowed = false;
+  let jwxtUpstreamErrorPolls = 0;
   let authFormPolls = 0;
   context.once('close', () => { closed = true; });
 
@@ -112,6 +113,9 @@ export async function waitForSession(
       jwxkAppPolls = 0;
       jwxkTokenOnlyPolls = 0;
       jwxkRootPolls = 0;
+    }
+    if (currentHost !== jwxtHost) {
+      jwxtUpstreamErrorPolls = 0;
     }
 
     if (!targetHost) {
@@ -161,6 +165,18 @@ export async function waitForSession(
             maxRedirects: 0,
             timeout: 10000
           });
+          const status = typeof response.status === 'function' ? response.status() : null;
+          if (failFastOnLoginForm && Number.isInteger(status) && status >= 500) {
+            jwxtUpstreamErrorPolls += 1;
+            if (diagnostics && typeof diagnostics === 'object') {
+              diagnostics.status = status;
+            }
+            if (jwxtUpstreamErrorPolls >= 2) {
+              return 'upstream-error';
+            }
+          } else {
+            jwxtUpstreamErrorPolls = 0;
+          }
           if (response.ok()) {
             const json = await response.json().catch(() => null);
             if (json?.hasLogin === true) return 'authenticated';
@@ -733,7 +749,8 @@ export async function silentBrowserSso({
   state,
   browser,
   timeoutMs = 20000,
-  persist = true
+  persist = true,
+  launchProfileImpl = launchProfile
 } = {}) {
   if (process.env.JNU_BACKEND === 'mock' || process.env.JNU_DISABLE_BROWSER_SSO === '1') {
     return { ok: false, reason: 'browser-sso-disabled' };
@@ -754,14 +771,18 @@ export async function silentBrowserSso({
 
   let launched;
   try {
-    launched = await launchProfile({
+    launched = await launchProfileImpl({
       browser: browser ?? baseState?.browser,
       headless: true
     });
   } catch (error) {
     return {
       ok: false,
-      reason: error?.code === 'BROWSER_BUSY' ? 'browser-busy' : 'browser-unavailable',
+      reason: error?.code === 'BROWSER_BUSY'
+        ? 'browser-busy'
+        : error?.code === 'PERMISSION_DENIED'
+          ? 'permission-denied'
+          : 'browser-unavailable',
       message: error?.message ?? String(error)
     };
   }
@@ -771,16 +792,36 @@ export async function silentBrowserSso({
   try {
     await hydrateContextCookies(context, baseState, { excludeHost: targetHostname });
     const page = context.pages()[0] ?? await context.newPage();
-    await page.goto(targetUrl, {
+    const gotoResponse = await page.goto(targetUrl, {
       waitUntil: 'domcontentloaded',
       timeout: Math.min(timeoutMs, 15000)
-    }).catch(() => {});
+    }).catch(() => null);
+    const gotoStatus = typeof gotoResponse?.status === 'function' ? gotoResponse.status() : null;
+    if (normalizedService === 'jwxt' && Number.isInteger(gotoStatus) && gotoStatus >= 500) {
+      const currentHost = safeHost(page.url());
+      const currentHostname = safeHostname(page.url());
+      const onErrorOrTargetHost = !currentHostname
+        || currentHostname === targetHostname
+        || AUTH_HOST_PATTERN.test(currentHostname)
+        || isJnuHost(currentHostname);
+      if (onErrorOrTargetHost) {
+        return {
+          ok: false,
+          reason: 'upstream-error',
+          status: gotoStatus,
+          finalHost: currentHost,
+          finalPath: safePathname(page.url())
+        };
+      }
+    }
 
+    const waitDiagnostics = {};
     const outcome = await waitForSession(context, page, {
       targetUrl,
       timeoutMs,
       failFastOnLoginForm: true,
-      jwxkObserver
+      jwxkObserver,
+      diagnostics: waitDiagnostics
     });
     await jwxkObserver?.flush?.();
     if (outcome !== 'authenticated') {
@@ -790,6 +831,7 @@ export async function silentBrowserSso({
       return {
         ok: false,
         reason: outcome === 'login-required' ? 'cas-login-required' : outcome,
+        ...(Number.isInteger(waitDiagnostics.status) ? { status: waitDiagnostics.status } : {}),
         finalHost: safeHost(page.url()),
         finalPath: safePathname(page.url()),
         ...(extraDiagnostics ?? {})

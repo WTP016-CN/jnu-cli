@@ -10,6 +10,7 @@ import {
   JWXT_LOGIN_URL,
   JwxtClient,
   STUDENT_ROLE_ID,
+  buildJwxtCasCandidates,
   resolveStudentId,
   withClient
 } from '../src/lib/jwxt.js';
@@ -752,6 +753,322 @@ test('JwxtClient prioritizes GET app entry URL before changeAppRole-wrapping amp
     );
     assert.equal(capturedBrowserArgs?.service, 'jwxt');
     assert.equal(capturedBrowserArgs?.entryUrl, 'https://jw.jnu.edu.cn/jwapp/sys/cjcx/*default/index.do');
+  } finally {
+    if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
+  }
+});
+
+test('JwxtClient.hasJwxtSession ignores non-auth jw.jnu.edu.cn cookies (route, amp.locale, EMAP_LANG, THEME) and triggers proactive CAS', async () => {
+  const prevBackend = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+
+  const nonAuthCookies = [
+    { name: 'route', value: 'lb-node-1', domain: 'jw.jnu.edu.cn', path: '/jsonp', expires: -1 },
+    { name: 'amp.locale', value: 'zh', domain: 'jw.jnu.edu.cn', path: '/', expires: -1 },
+    { name: 'EMAP_LANG', value: 'zh', domain: 'jw.jnu.edu.cn', path: '/', expires: -1 },
+    { name: 'THEME', value: 'cherry', domain: 'jw.jnu.edu.cn', path: '/', expires: -1 }
+  ];
+
+  const nonAuthClient = new JwxtClient({
+    state: { cookies: [CAS_COOKIE, ...nonAuthCookies] },
+    fetchImpl: async () => new Response('{}', { status: 200 }),
+    persist: false
+  });
+  assert.equal(nonAuthClient.hasJwxtSession(), false);
+
+  for (const authCookie of [
+    { name: 'JSESSIONID', value: 'sid-1', domain: 'jw.jnu.edu.cn', path: '/jwapp', expires: -1 },
+    { name: 'MOD_AMP_AUTH', value: 'amp-1', domain: 'jw.jnu.edu.cn', path: '/', expires: -1 },
+    { name: '_WEU', value: 'weu-1', domain: 'jw.jnu.edu.cn', path: '/jwapp', expires: -1 }
+  ]) {
+    const authClient = new JwxtClient({
+      state: { cookies: [CAS_COOKIE, ...nonAuthCookies, authCookie] },
+      fetchImpl: async () => new Response('{}', { status: 200 }),
+      persist: false
+    });
+    assert.equal(authClient.hasJwxtSession(), true, `expected hasJwxtSession()=true for ${authCookie.name}`);
+  }
+
+  // Verify withClient proactively runs CAS exchange when only route/amp.locale exist alongside CASTGC.
+  const paths = [];
+  try {
+    const res = await withClient(
+      (client) => client.postForm('/jwapp/sys/xjxxbg/modules/xsxxbgsq/cxxsjbxx.do', { XH: '23000001' }, { skipCaptureGuard: true }),
+      {
+        apps: ['xjxxbg'],
+        state: { cookies: [CAS_COOKIE, ...nonAuthCookies] },
+        browserSsoImpl: null,
+        persist: false,
+        fetchImpl: async (url, init = {}) => {
+          const parsed = new URL(url);
+          const cookie = String(init.headers?.Cookie ?? '');
+          paths.push(parsed.pathname);
+          if (parsed.pathname === '/jwapp/sys/xjxxbg/*default/index.do') {
+            if (parsed.searchParams.get('ticket') === 'ST-nonauth') {
+              return new Response('<html>xjxxbg</html>', {
+                status: 200,
+                headers: {
+                  'content-type': 'text/html',
+                  'set-cookie': 'JSESSIONID=fresh-nonauth; Path=/jwapp; HttpOnly'
+                }
+              });
+            }
+            return new Response(null, {
+              status: 302,
+              headers: {
+                location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fjwapp%2Fsys%2Fxjxxbg%2F*default%2Findex.do'
+              }
+            });
+          }
+          if (parsed.origin === 'https://icas.jnu.edu.cn') {
+            return new Response(null, {
+              status: 302,
+              headers: { location: 'https://jw.jnu.edu.cn/jwapp/sys/xjxxbg/*default/index.do?ticket=ST-nonauth' }
+            });
+          }
+          if (parsed.pathname === `/jwapp/sys/funauthapp/api/changeAppRole/xjxxbg/${STUDENT_ROLE_ID}.do`) {
+            assert.match(cookie, /JSESSIONID=fresh-nonauth/);
+            return new Response(JSON.stringify({ success: true }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            });
+          }
+          if (parsed.pathname === '/jwapp/sys/xjxxbg/modules/xsxxbgsq/cxxsjbxx.do') {
+            assert.match(cookie, /JSESSIONID=fresh-nonauth/);
+            return new Response(JSON.stringify({ code: '0', datas: { cxxsjbxx: { rows: [{ XH: '23000001' }] } } }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            });
+          }
+          return new Response('missing', { status: 404 });
+        }
+      }
+    );
+    assert.equal(res.cxxsjbxx.rows[0].XH, '23000001');
+    assert.equal(paths[0], '/jwapp/sys/xjxxbg/*default/index.do');
+  } finally {
+    if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
+  }
+});
+
+test('buildJwxtCasCandidates prioritizes EMAP app entry before guest /new/index.html even when apps is empty', async () => {
+  assert.deepEqual(buildJwxtCasCandidates({ apps: [] }), [
+    'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do',
+    'https://jw.jnu.edu.cn/new/index.html'
+  ]);
+  assert.deepEqual(buildJwxtCasCandidates(), [
+    'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do',
+    'https://jw.jnu.edu.cn/new/index.html'
+  ]);
+  assert.deepEqual(buildJwxtCasCandidates({ apps: ['xjxxbg'] }), [
+    'https://jw.jnu.edu.cn/jwapp/sys/xjxxbg/*default/index.do',
+    'https://jw.jnu.edu.cn/new/index.html'
+  ]);
+
+  const prevBackend = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+  const visited = [];
+  try {
+    const out = await withClient(
+      async () => 'ok',
+      {
+        apps: [],
+        state: { cookies: [CAS_COOKIE] },
+        browserSsoImpl: null,
+        persist: false,
+        fetchImpl: async (url) => {
+          const parsed = new URL(url);
+          visited.push(parsed.pathname);
+          if (parsed.pathname === '/jwapp/sys/wdkb/*default/index.do') {
+            if (parsed.searchParams.get('ticket') === 'ST-empty-apps') {
+              return new Response('<html>wdkb</html>', {
+                status: 200,
+                headers: {
+                  'content-type': 'text/html',
+                  'set-cookie': 'JSESSIONID=wdkb-empty-apps; Path=/jwapp; HttpOnly'
+                }
+              });
+            }
+            return new Response(null, {
+              status: 302,
+              headers: {
+                location: 'https://icas.jnu.edu.cn/cas/login?service=https%3A%2F%2Fjw.jnu.edu.cn%2Fjwapp%2Fsys%2Fwdkb%2F*default%2Findex.do'
+              }
+            });
+          }
+          if (parsed.origin === 'https://icas.jnu.edu.cn') {
+            return new Response(null, {
+              status: 302,
+              headers: { location: 'https://jw.jnu.edu.cn/jwapp/sys/wdkb/*default/index.do?ticket=ST-empty-apps' }
+            });
+          }
+          return new Response('missing', { status: 404 });
+        }
+      }
+    );
+    assert.equal(out, 'ok');
+    assert.equal(visited[0], '/jwapp/sys/wdkb/*default/index.do');
+    assert.equal(visited.includes('/new/index.html'), false);
+  } finally {
+    if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
+  }
+});
+
+test('JwxtClient preserves 502 diagnostics over /new/index.html no-cas-redirect and maps upstream 5xx to UPSTREAM_ERROR (exit 4)', async () => {
+  const prevBackend = process.env.JNU_BACKEND;
+  delete process.env.JNU_BACKEND;
+
+  const fetch502ThenSpa = async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname === '/jwapp/sys/xjxxbg/*default/index.do') {
+      return new Response('<html><head><title>502 Bad Gateway</title></head><body>openresty</body></html>', {
+        status: 502,
+        headers: { 'content-type': 'text/html' }
+      });
+    }
+    if (parsed.pathname === '/new/index.html') {
+      return new Response('<html><body><div id="app">Guest SPA</div></body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' }
+      });
+    }
+    return new Response('missing', { status: 404 });
+  };
+
+  try {
+    // 1. Candidate 1 (xjxxbg) -> 502, Candidate 2 (/new/index.html) -> 200 no-cas-redirect,
+    //    browser SSO -> 502 upstream-error => throws UPSTREAM_ERROR (exit 4), preserving 502 diagnostics & full redacted trace.
+    await assert.rejects(
+      () => withClient(
+        () => assert.fail('operation should not run'),
+        {
+          apps: ['xjxxbg'],
+          state: { cookies: [CAS_COOKIE] },
+          fetchImpl: fetch502ThenSpa,
+          browserSsoImpl: async () => ({
+            ok: false,
+            reason: 'upstream-error',
+            status: 502,
+            finalHost: 'jw.jnu.edu.cn',
+            finalPath: '/jwapp/sys/xjxxbg/*default/index.do;jsessionid=SECRET?ticket=ST-secret'
+          }),
+          persist: false
+        }
+      ),
+      (err) => {
+        assert.equal(err.code, 'UPSTREAM_ERROR');
+        assert.equal(exitCodeFor(err.code), 4);
+        assert.equal(err.details?.reason, 'upstream-error');
+        assert.equal(err.details?.httpReason, 'unexpected-status-502');
+        assert.equal(err.details?.httpStatus, 502);
+        assert.equal(err.details?.browserStatus, 502);
+        assert.equal(err.details?.browserFinalHost, 'jw.jnu.edu.cn');
+        assert.equal(err.details?.browserFinalPath, '/jwapp/sys/xjxxbg/*default/index.do');
+        assert.deepEqual(err.details?.httpTrace, [
+          'jw.jnu.edu.cn/jwapp/sys/xjxxbg/*default/index.do',
+          'jw.jnu.edu.cn/new/index.html'
+        ]);
+        assert.doesNotMatch(JSON.stringify(err.details), /SECRET|ST-secret|jsessionid|\?/i);
+        return true;
+      }
+    );
+
+    // 2. Same HTTP failure with browserSsoImpl=null (and also browser-sso-disabled) => still UPSTREAM_ERROR (exit 4).
+    for (const browserSsoImpl of [null, async () => ({ ok: false, reason: 'browser-sso-disabled' })]) {
+      await assert.rejects(
+        () => withClient(
+          () => assert.fail('operation should not run'),
+          {
+            apps: ['xjxxbg'],
+            state: { cookies: [CAS_COOKIE] },
+            fetchImpl: fetch502ThenSpa,
+            browserSsoImpl,
+            persist: false
+          }
+        ),
+        (err) => {
+          assert.equal(err.code, 'UPSTREAM_ERROR');
+          assert.equal(exitCodeFor(err.code), 4);
+          assert.equal(err.details?.httpReason, 'unexpected-status-502');
+          assert.equal(err.details?.httpStatus, 502);
+          assert.deepEqual(err.details?.httpTrace, [
+            'jw.jnu.edu.cn/jwapp/sys/xjxxbg/*default/index.do',
+            'jw.jnu.edu.cn/new/index.html'
+          ]);
+          return true;
+        }
+      );
+    }
+
+    // 3. If HTTP hit 502 but browser SSO reached ICAS login form => LOGIN_REQUIRED (exit 3) while keeping 502 HTTP diagnostics.
+    await assert.rejects(
+      () => withClient(
+        () => assert.fail('operation should not run'),
+        {
+          apps: ['xjxxbg'],
+          state: { cookies: [CAS_COOKIE] },
+          fetchImpl: fetch502ThenSpa,
+          browserSsoImpl: async () => ({
+            ok: false,
+            reason: 'cas-login-required',
+            finalHost: 'icas.jnu.edu.cn',
+            finalPath: '/cas/login'
+          }),
+          persist: false
+        }
+      ),
+      (err) => {
+        assert.equal(err.code, 'LOGIN_REQUIRED');
+        assert.equal(exitCodeFor(err.code), 3);
+        assert.equal(err.details?.reason, 'cas-login-required');
+        assert.equal(err.details?.httpReason, 'unexpected-status-502');
+        assert.equal(err.details?.httpStatus, 502);
+        return true;
+      }
+    );
+
+    // 4. JwxtClient.request() returning HTML 502 on changeAppRole or module .do throws UPSTREAM_ERROR (NOT UPSTREAM_CHANGED).
+    await assert.rejects(
+      () => withClient(
+        () => assert.fail('should fail during changeAppRole 502'),
+        {
+          apps: ['xjxxbg'],
+          state: { cookies: [CAS_COOKIE, STALE_JWXT_COOKIE] },
+          browserSsoImpl: null,
+          persist: false,
+          fetchImpl: async () => new Response('<html><title>502 Bad Gateway</title><body>openresty</body></html>', {
+            status: 502,
+            headers: { 'content-type': 'text/html' }
+          })
+        }
+      ),
+      (err) => {
+        assert.equal(err.code, 'UPSTREAM_ERROR');
+        assert.equal(exitCodeFor(err.code), 4);
+        assert.equal(err.details?.status, 502);
+        assert.equal(err.details?.snippet, undefined);
+        return true;
+      }
+    );
+
+    const apiClient = new JwxtClient({
+      state: { cookies: [STALE_JWXT_COOKIE] },
+      browserSsoImpl: null,
+      persist: false,
+      fetchImpl: async () => new Response('<html><title>502 Bad Gateway | 云防护</title></html>', {
+        status: 502,
+        headers: { 'content-type': 'text/html' }
+      })
+    });
+    await assert.rejects(
+      () => apiClient.postForm('/jwapp/sys/xjxxbg/modules/xsxxbgsq/cxxsjbxx.do', { XH: '23000001' }, { skipCaptureGuard: true }),
+      (err) => {
+        assert.equal(err.code, 'UPSTREAM_ERROR');
+        assert.equal(exitCodeFor(err.code), 4);
+        assert.equal(err.details?.status, 502);
+        return true;
+      }
+    );
   } finally {
     if (prevBackend !== undefined) process.env.JNU_BACKEND = prevBackend;
   }

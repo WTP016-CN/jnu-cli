@@ -7,6 +7,7 @@ import {
   exportSession,
   extractJwxkSession,
   hydrateContextCookies,
+  resolveBrowserSsoEntryUrl,
   waitForSession
 } from '../lib/browser-sso.js';
 import {
@@ -97,7 +98,9 @@ export async function login({ browser, service, timeoutMs = LOGIN_TIMEOUT_MS } =
  * using the saved persistent profile and hydrated session cookies. Never fills credentials.
  */
 export async function refresh({ browser, service } = {}) {
-  const targetUrl = resolveServiceTarget(service);
+  const serviceTargetUrl = resolveServiceTarget(service);
+  const resolvedSso = service ? resolveBrowserSsoEntryUrl(service) : null;
+  const targetUrl = resolvedSso?.ok ? resolvedSso.targetUrl : serviceTargetUrl;
   const entryUrl = targetUrl ?? ICAS_LOGIN_URL;
   if (process.env.JNU_BACKEND === 'mock') {
     return {
@@ -123,13 +126,42 @@ export async function refresh({ browser, service } = {}) {
       });
     }
     const page = context.pages()[0] ?? await context.newPage();
-    await page.goto(entryUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+    const gotoResponse = await page.goto(entryUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null);
+    const gotoStatus = typeof gotoResponse?.status === 'function' ? gotoResponse.status() : null;
+    if (String(service ?? '').trim().toLowerCase() === 'jwxt' && Number.isInteger(gotoStatus) && gotoStatus >= 500) {
+      throw new CliError('UPSTREAM_ERROR', `Upstream returned HTTP ${gotoStatus} while refreshing the JWXT session.`, {
+        hint: 'The school system (jw.jnu.edu.cn / icas.jnu.edu.cn) is temporarily returning HTTP 5xx; your saved unified-auth session may still be valid. Retry later, once.',
+        details: {
+          status: gotoStatus,
+          finalHost: safeHost(page.url()),
+          finalPath: safePathname(page.url())
+        }
+      });
+    }
+    const waitDiagnostics = {};
     const outcome = await waitForSession(context, page, {
       targetUrl,
       timeoutMs: REFRESH_TIMEOUT_MS,
       failFastOnLoginForm: true,
-      jwxkObserver
+      jwxkObserver,
+      diagnostics: waitDiagnostics
     });
+    if (outcome === 'upstream-error') {
+      throw new CliError(
+        'UPSTREAM_ERROR',
+        Number.isInteger(waitDiagnostics.status)
+          ? `Upstream returned HTTP ${waitDiagnostics.status} while refreshing the JWXT session.`
+          : 'Upstream returned a server error while refreshing the JWXT session.',
+        {
+          hint: 'The school system (jw.jnu.edu.cn / icas.jnu.edu.cn) is temporarily returning HTTP 5xx; your saved unified-auth session may still be valid. Retry later, once.',
+          details: {
+            ...(Number.isInteger(waitDiagnostics.status) ? { status: waitDiagnostics.status } : {}),
+            finalHost: safeHost(page.url()),
+            finalPath: safePathname(page.url())
+          }
+        }
+      );
+    }
     if (outcome !== 'authenticated') {
       throw new CliError('LOGIN_REQUIRED', 'The saved unified-auth session has expired; interactive login is needed.', {
         hint: 'Run `jnu-cli auth login` and complete login in the opened browser.',
@@ -172,7 +204,9 @@ export async function status() {
   try {
     const casSession = hasCasSession(client.jar.cookies);
     const jwxtHostname = new URL(JWXT_ORIGIN).hostname;
-    const hasExactJwxt = hasHostSession(client.jar.cookies, jwxtHostname, { exactHost: true });
+    const hasExactJwxt = typeof client.hasJwxtSession === 'function'
+      ? client.hasJwxtSession()
+      : hasHostSession(client.jar.cookies, jwxtHostname, { exactHost: true });
     const tryJwxtExchange = async () => {
       if (typeof client.ensureCasSession === 'function') {
         return await client.ensureCasSession().catch(() => null);
@@ -255,6 +289,14 @@ function safeHost(url) {
 function safeHostname(url) {
   try {
     return new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function safePathname(url) {
+  try {
+    return new URL(url).pathname.replace(/;[^/]*/g, '');
   } catch {
     return null;
   }

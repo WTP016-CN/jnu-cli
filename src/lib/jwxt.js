@@ -13,6 +13,7 @@ export const JWXT_BASE = `${JWXT_ORIGIN}/jwapp`;
 export const JWXT_LOGIN_URL = `${JWXT_ORIGIN}/new/index.html`;
 export const JWXT_STATUS_PATH = '/jsonp/getCurrentLocale.json';
 export const JWXT_USER_INFO_PATH = '/jsonp/userDesktopInfo.json';
+const JWXT_NON_AUTH_COOKIE_NAMES = new Set(['route', 'amp.locale', 'emap_lang', 'theme']);
 const DEFAULT_TIMEOUT_MS = 20000;
 
 /**
@@ -45,7 +46,10 @@ export class JwxtClient {
   }
 
   hasJwxtSession() {
-    return this.hasHostCookies('jw.jnu.edu.cn', { exactHost: true });
+    const authCookies = this.jar.cookies.filter(
+      (cookie) => !JWXT_NON_AUTH_COOKIE_NAMES.has(String(cookie?.name ?? '').trim().toLowerCase())
+    );
+    return hasHostSession(authCookies, 'jw.jnu.edu.cn', { exactHost: true });
   }
 
   async ensureCasSession({
@@ -67,7 +71,8 @@ export class JwxtClient {
     const firstApp = effectiveApps.find((app) => typeof app === 'string' && app.trim())?.trim() || 'wdkb';
     const browserEntryUrl = `${JWXT_ORIGIN}/jwapp/sys/${firstApp}/*default/index.do`;
 
-    let lastHttpFailure = null;
+    let bestHttpFailure = null;
+    const combinedHttpTrace = [];
     let attempted = false;
 
     if (!preferBrowser && (!this._casExchanged || allowAdditionalHttp)) {
@@ -97,7 +102,12 @@ export class JwxtClient {
           if (snapshot && typeof this.jar.restore === 'function') {
             this.jar.restore(snapshot);
           }
-          lastHttpFailure = result;
+          if (Array.isArray(result.hopTrace)) {
+            combinedHttpTrace.push(...result.hopTrace);
+          }
+          if (!bestHttpFailure || httpFailurePriority(result) > httpFailurePriority(bestHttpFailure)) {
+            bestHttpFailure = result;
+          }
           if (result.reason === 'cas-login-required' || result.reason === 'disallowed-redirect-host') {
             break;
           }
@@ -133,17 +143,17 @@ export class JwxtClient {
         attempted: true,
         ok: false,
         viaBrowser: true,
-        reason: sso?.reason ?? lastHttpFailure?.reason ?? 'browser-sso-failed',
-        ...buildCasFailureDiagnostics(lastHttpFailure, sso)
+        reason: sso?.reason ?? bestHttpFailure?.reason ?? 'browser-sso-failed',
+        ...buildCasFailureDiagnostics(bestHttpFailure, sso, combinedHttpTrace)
       };
     }
 
-    if (lastHttpFailure) {
+    if (bestHttpFailure) {
       return {
         attempted: true,
-        ...lastHttpFailure,
+        ...bestHttpFailure,
         viaBrowser: false,
-        ...buildCasFailureDiagnostics(lastHttpFailure, null)
+        ...buildCasFailureDiagnostics(bestHttpFailure, null, combinedHttpTrace)
       };
     }
     return {
@@ -286,18 +296,21 @@ export class JwxtClient {
       const redirectUrl = resolveJnuRedirect(location, url);
       const retry = await this._tryReactiveCasRetry(method, path, options, { redirectUrl });
       if (retry.retried) return retry.json;
-      throw loginRequired('JWXT redirected to unified authentication.', {
-        status: response.status,
-        location: redactLocation(location),
-        ...formatExchangeFailureDetails(retry.exchange)
-      });
+      throw casExchangeFailureError(
+        retry.exchange,
+        'JWXT redirected to unified authentication.',
+        {
+          status: response.status,
+          location: redactLocation(location)
+        }
+      );
     }
     if (response.status === 401) {
       const retry = await this._tryReactiveCasRetry(method, path, options);
       if (retry.retried) return retry.json;
-      throw loginRequired(
-        'JWXT rejected the saved session (HTTP 401).',
-        retry.exchange?.attempted ? formatExchangeFailureDetails(retry.exchange) : undefined
+      throw casExchangeFailureError(
+        retry.exchange,
+        'JWXT rejected the saved session (HTTP 401).'
       );
     }
     if (response.status === 403) {
@@ -316,12 +329,18 @@ export class JwxtClient {
     try {
       json = JSON.parse(text);
     } catch {
+      if (response.status >= 500) {
+        throw new CliError('UPSTREAM_ERROR', `JWXT returned HTTP ${response.status} for ${url.pathname}.`, {
+          hint: 'The school system may be busy or under maintenance. Retry later, once.',
+          details: { status: response.status }
+        });
+      }
       if (isAuthHtmlResponse(text)) {
         const retry = await this._tryReactiveCasRetry(method, path, options);
         if (retry.retried) return retry.json;
-        throw loginRequired(
-          'JWXT returned the unified-auth login page.',
-          retry.exchange?.attempted ? formatExchangeFailureDetails(retry.exchange) : undefined
+        throw casExchangeFailureError(
+          retry.exchange,
+          'JWXT returned the unified-auth login page.'
         );
       }
       throw upstreamChanged(`JWXT returned non-JSON content for ${url.pathname} (HTTP ${response.status}).`, {
@@ -348,9 +367,9 @@ export class JwxtClient {
       if (Number(json.code) === 401 || /未登录|登录超时|重新登录|token/i.test(message)) {
         const retry = await this._tryReactiveCasRetry(method, path, options);
         if (retry.retried) return retry.json;
-        throw loginRequired(
-          `JWXT reported: ${message || `code ${json.code}`}`,
-          retry.exchange?.attempted ? formatExchangeFailureDetails(retry.exchange) : undefined
+        throw casExchangeFailureError(
+          retry.exchange,
+          `JWXT reported: ${message || `code ${json.code}`}`
         );
       }
       throw new CliError('UPSTREAM_ERROR', `JWXT returned code ${json.code} for ${url.pathname}: ${message || 'no message'}`, {
@@ -436,9 +455,9 @@ export async function withClient(fn, { apps, skipBootstrap = false, state, fetch
       if (!client.hasJwxtSession() && hasCasSession(client.jar.cookies)) {
         const exchange = await client.ensureCasSession({ apps: effectiveApps });
         if (!exchange.ok) {
-          throw loginRequired(
-            'Failed to establish JWXT session via unified authentication.',
-            formatExchangeFailureDetails(exchange)
+          throw casExchangeFailureError(
+            exchange,
+            'Failed to establish JWXT session via unified authentication.'
           );
         }
       }
@@ -471,9 +490,9 @@ export async function resolveStudentId(client) {
     }
   }
   if (!status?.loggedIn) {
-    throw loginRequired(
-      'JWXT session is not active.',
-      lastExchange?.attempted ? formatExchangeFailureDetails(lastExchange) : undefined
+    throw casExchangeFailureError(
+      lastExchange,
+      'JWXT session is not active.'
     );
   }
   if (!status?.userId) {
@@ -536,7 +555,7 @@ function isPostOnlyJwxtRedirect(urlString, requestMethod = null) {
   }
 }
 
-function buildJwxtCasCandidates({ redirectUrl = null, requestMethod = null, apps = null, entryUrls = null } = {}) {
+export function buildJwxtCasCandidates({ redirectUrl = null, requestMethod = null, apps = null, entryUrls = null } = {}) {
   const candidates = [];
   const add = (candidate) => {
     if (!candidate) return;
@@ -572,15 +591,66 @@ function buildJwxtCasCandidates({ redirectUrl = null, requestMethod = null, apps
     add(redirectUrl);
   }
 
-  if (firstApp) {
-    add(appEntryUrl);
-    add(JWXT_LOGIN_URL);
-  } else {
-    add(JWXT_LOGIN_URL);
-    add(appEntryUrl);
-  }
+  add(appEntryUrl);
+  add(JWXT_LOGIN_URL);
 
   return candidates;
+}
+
+function isUpstreamHttpFailure(failure) {
+  if (!failure || typeof failure !== 'object') return false;
+  if (Number.isInteger(failure.status) && failure.status >= 500) return true;
+  if (typeof failure.reason === 'string' && /^unexpected-status-5\d\d$/.test(failure.reason)) return true;
+  return false;
+}
+
+function httpFailurePriority(result) {
+  if (!result || typeof result !== 'object') return 0;
+  const reason = String(result.reason ?? '');
+  if (reason === 'cas-login-required' || reason === 'disallowed-redirect-host') return 4;
+  if (isUpstreamHttpFailure(result)) return 3;
+  if (reason && reason !== 'no-cas-redirect') return 2;
+  return 1;
+}
+
+function isUpstreamExchangeFailure(exchange) {
+  if (!exchange || exchange.ok || !exchange.attempted) return false;
+  if (exchange.reason === 'upstream-error') return true;
+  if (Number.isInteger(exchange.browserStatus) && exchange.browserStatus >= 500) return true;
+  if (exchange.viaBrowser) {
+    if (
+      ['browser-sso-disabled', 'browser-unavailable', 'browser-busy', 'permission-denied'].includes(exchange.reason)
+      && isUpstreamHttpFailure({ reason: exchange.httpReason, status: exchange.httpStatus })
+    ) {
+      return true;
+    }
+    return false;
+  }
+  return isUpstreamHttpFailure(exchange)
+    || isUpstreamHttpFailure({ reason: exchange.httpReason, status: exchange.httpStatus });
+}
+
+function casExchangeFailureError(exchange, fallbackLoginMessage, extraDetails = {}) {
+  const details = {
+    ...extraDetails,
+    ...formatExchangeFailureDetails(exchange)
+  };
+  if (isUpstreamExchangeFailure(exchange)) {
+    const status = exchange.browserStatus
+      ?? exchange.httpStatus
+      ?? (Number.isInteger(exchange.status) ? exchange.status : null);
+    return new CliError(
+      'UPSTREAM_ERROR',
+      status
+        ? `JWXT or ICAS returned HTTP ${status} during unified authentication.`
+        : 'JWXT or ICAS returned an upstream server error during unified authentication.',
+      {
+        hint: 'The school system (jw.jnu.edu.cn / icas.jnu.edu.cn) is temporarily returning HTTP 5xx; your saved login session may still be valid. Retry later, once.',
+        details
+      }
+    );
+  }
+  return loginRequired(fallbackLoginMessage, Object.keys(details).length > 0 ? details : undefined);
 }
 
 function sanitizeHopTraceEntry(entry) {
@@ -603,18 +673,22 @@ function sanitizePathname(value) {
   return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
 }
 
-function buildCasFailureDiagnostics(httpFailure, browserFailure) {
+function buildCasFailureDiagnostics(httpFailure, browserFailure, combinedTrace = null) {
   const out = {};
   if (httpFailure?.reason) out.httpReason = String(httpFailure.reason);
   if (Number.isInteger(httpFailure?.status)) out.httpStatus = httpFailure.status;
-  if (Array.isArray(httpFailure?.hopTrace) && httpFailure.hopTrace.length > 0) {
-    const trace = httpFailure.hopTrace.map(sanitizeHopTraceEntry).filter(Boolean);
+  const rawTrace = Array.isArray(combinedTrace) && combinedTrace.length > 0
+    ? combinedTrace
+    : httpFailure?.hopTrace;
+  if (Array.isArray(rawTrace) && rawTrace.length > 0) {
+    const trace = rawTrace.map(sanitizeHopTraceEntry).filter(Boolean).slice(0, 20);
     if (trace.length > 0) out.httpTrace = trace;
   }
   const browserHost = sanitizeHost(browserFailure?.finalHost);
   if (browserHost) out.browserFinalHost = browserHost;
   const browserPath = sanitizePathname(browserFailure?.finalPath);
   if (browserPath) out.browserFinalPath = browserPath;
+  if (Number.isInteger(browserFailure?.status)) out.browserStatus = browserFailure.status;
   return out;
 }
 
@@ -626,7 +700,8 @@ function formatExchangeFailureDetails(exchange) {
     ...(Number.isInteger(exchange.httpStatus) ? { httpStatus: exchange.httpStatus } : {}),
     ...(Array.isArray(exchange.httpTrace) && exchange.httpTrace.length > 0 ? { httpTrace: exchange.httpTrace } : {}),
     ...(exchange.browserFinalHost ? { browserFinalHost: exchange.browserFinalHost } : {}),
-    ...(exchange.browserFinalPath ? { browserFinalPath: exchange.browserFinalPath } : {})
+    ...(exchange.browserFinalPath ? { browserFinalPath: exchange.browserFinalPath } : {}),
+    ...(Number.isInteger(exchange.browserStatus) ? { browserStatus: exchange.browserStatus } : {})
   };
 }
 
